@@ -26,7 +26,7 @@
 //   by tzOffset minutes; elapsedSimulationSeconds and realTimeSeconds are the constant "0".
 // - RngState: core and display are rnd.c rnglist[0] and [1] (isaac64 contexts, words as 16 lower-case
 //   hex digits); lua is a fresh ISAAC64 seeded from the game seed (never advanced, nothing to set
-//   on import); boundaryReseeding is never written and a record with it is refused (index.js).
+//   on import); boundaryReseeding is never written, and ignored on import.
 // - PlayerIdentity: role/race/gender/alignment are flags.initrole/initrace/female/initalign;
 //   preferredPet is the preferred_pet char ('d' little dog, 'c' kitten, 'h' pony; null keeps the rc's).
 // - GameplayFlags are the options a game keeps (flags, iflags, a11y); rule lists (autopickup
@@ -165,10 +165,13 @@ const BIT = (bit) => fn(
 );
 /** A room-slot id of a member holding the room number plus `offset` (ROOMOFFSET or 0). */
 const ROOM = (offset) => val((n) => `room:${n - offset}`, (id) => num(id) + offset);
-/** Members that only exist while a record is in some state: undefined (absent) otherwise. */
-const WHEN = (test, c) => fn(
+/**
+ * Members that only exist while a record is in some state (export: test(view); import: wanted(view),
+ * so a default the canonical form expands for another state writes nothing): undefined (absent) otherwise.
+ */
+const WHEN = (test, wanted, c) => fn(
   (v, p, ctx) => (test(v, ctx) ? c.get(v, p, ctx) : undefined),
-  (v, p, x, ctx) => { if (x !== undefined) c.set(v, p, x, ctx); },
+  (v, p, x, ctx) => { if (x !== undefined && wanted(v, ctx)) c.set(v, p, x, ctx); },
 );
 /** A scalar function/file static by its runtime key (absent in an engine without it: 0). */
 const S = (key, type, c = I) => fn(
@@ -232,7 +235,7 @@ const STREAM_OF = (i) => fn((_, __, ctx) => exportRec(rngState(i), STREAM, ctx),
 /**
  * RngState (FIELDS.md 4.4): the ISAAC64 streams of rnd.c rnglist[].  The optional
  * boundaryReseeding (with its keyed event streams) has no row: NetHack has no such mode, so
- * it is never written, and a record with one is refused (index.js checkRecord()).
+ * it is never written, and a record's is ignored (its core and display streams are installed).
  */
 export const RNG = T([
   ["core", STREAM_OF(0)], ["display", STREAM_OF(1)],
@@ -258,7 +261,7 @@ export const PLAYER = T([
   ["alignment", "flags.initalign", E("alignment", "cIndex")], "characterCode=pl_character",
   // null is both "none" and "random": the rc file's pettype (the boot game's) then stays
   ["preferredPet", "preferred_pet", fn((v, [p]) => PETS[String.fromCharCode(rd(v, p))] ?? null,
-    (v, [p], k) => { if (k) wr(v, p, Object.keys(PETS).find((c) => PETS[c] === k).charCodeAt(0)); })],
+    (v, [p], k) => { const c = Object.keys(PETS).find((d) => PETS[d] === k); if (c) wr(v, p, c.charCodeAt(0)); })],
   "dogName=dogname catName=catname horseName=horsename fruitName=pl_fruit",
   ["gameSeed", OUT((_, __, ctx) => String(ctx.config.seed))],
 ]);
@@ -1079,7 +1082,7 @@ const PLACEMENT = fn(
   },
 );
 const migrating = (m, ctx) => ctx.migrant(m);
-const MIGRATION = (c) => WHEN(migrating, c);
+const MIGRATION = (c) => WHEN(migrating, (m, ctx) => ["migrating", "limbo"].includes(ctx.placements.get(m._a)), c);
 
 /** The struct mextra of monster m, made when it has none (import). */
 const mextra = (m) => m.mextra || (m.mextra = newmextra());
@@ -1663,15 +1666,16 @@ export const EXCLUSION = T([["type", "zonetype", LIST(keysOf("type", "exclusionZ
 
 // track.c's utrack[UTSZ] ring with utcnt entries and utpnt the next slot
 const UTSZ = 100;
-const utrack = (i) => nth(struct_nhcoord, staticAddr("utrack"), i);
+const utrack = () => { const a = staticAddr("utrack"); return (i) => nth(struct_nhcoord, a, i); };
 /** HeroTrack (FIELDS.md 9.9). */
 export const HERO_TRACK = fn(
-  () => ({
-    capacity: UTSZ, count: staticCell("utcnt", int)[0], nextIndex: staticCell("utpnt", int)[0],
-    slots: Array.from({ length: UTSZ }, (_, i) => [utrack(i).x, utrack(i).y]),
-  }),
+  () => {
+    const slot = utrack();
+    return { capacity: UTSZ, count: staticCell("utcnt", int)[0], nextIndex: staticCell("utpnt", int)[0], slots: Array.from({ length: UTSZ }, (_, i) => [slot(i).x, slot(i).y]) };
+  },
   (_, __, t) => {
-    t.slots.forEach(([x, y], i) => { utrack(i).x = x; utrack(i).y = y; });
+    const slot = utrack();
+    t.slots.forEach(([x, y], i) => { slot(i).x = x; slot(i).y = y; });
     staticCell("utcnt", int)[0] = t.count;
     staticCell("utpnt", int)[0] = t.nextIndex;
   },

@@ -36,10 +36,11 @@
 //   ai.mazesofmenace.phase2.map-descriptions.v1; the manifest's requirements list the ones present.
 // - Refused on import (throws "importLivesnap: ..."): another format, schema version, profile,
 //   ruleset or checkpoint kind (the schema's const members); a requirement other than the two
-//   module extensions; an RNG stream other than core/display/lua (boundaryReseeding: NetHack has
-//   no such mode); launch settings (seed, datetime, nethackrc, unix_username, configfile_path,
+//   module extensions; launch settings (seed, datetime, nethackrc, unix_username, configfile_path,
 //   tzOffset) that differ from the configuration; modules not configured identically and in the same
 //   relative order.  The record is not otherwise validated: what the tables cannot read throws.
+//   What this game has no state for is not refused but left out (RngState.boundaryReseeding:
+//   NetHack has no such mode; the core and display streams are installed as saved).
 // - Import steps: checkConfig(); bootRc() makes the rc file of a "boot game" that creates the
 //   record's character without a question; beforeBoot() enables exactly the record's modules; the
 //   boot game starts (newgame() installs the modules); at its first move-loop boundary
@@ -142,9 +143,8 @@ export function exportLivesnap(session) {
 
 /**
  * Refuse a bundle of another format, schema revision, profile, ruleset or checkpoint kind (the
- * kit schema's `const` members of the bundle, its manifest and parts), one requiring a capability
- * other than the module extensions, or one whose RngState has a stream this game lacks, such as
- * boundaryReseeding (FIELDS.md 4.4: restore installs it; NetHack has no such mode).
+ * kit schema's `const` members of the bundle, its manifest and parts), or one requiring a
+ * capability other than the module extensions.
  */
 function checkRecord(game) {
   const m = game.manifest, docs = [["bundle", game], ["manifest", m], ["ruleset", m?.ruleset], ["checkpoint", m?.checkpoint]];
@@ -157,8 +157,6 @@ function checkRecord(game) {
   }
   const need = m.requirements?.find((r) => r !== MODULES && r !== DESCRIPTIONS);
   if (need) refuse(`the record requires ${need}`);
-  const stream = Object.keys(game.parts?.global?.rng ?? {}).find((k) => !["core", "display", "lua"].includes(k));
-  if (stream) refuse(`rng.${stream} is not a stream of this game`);
 }
 
 /**
@@ -731,12 +729,13 @@ function fillLevel(doc, g, ctx) {
   G.regions = at;
   regions.forEach((r, i) => { const v = allocView(NhRegion); importRec(v, TB.REGION, r, ctx); u32[at / 4 + i] = v._a; });
   // worms: wheads[] / wtails[] / wgrowtime[] by wormno
-  for (let n = 1; n < M.MAX_NUM_WORMS; n++) u32[wormSlot("wheads", n)] = u32[wormSlot("wtails", n)] = 0;
+  const heads = wormSlot("wheads", 0), tails = wormSlot("wtails", 0);
+  for (let n = 1; n < M.MAX_NUM_WORMS; n++) u32[heads + n] = u32[tails + n] = 0;
   for (const id of order.worms) {
     const w = e.worms[id], n = num(id), segs = w.segments.map(([x, y]) => { const s = newseg(); s.nseg = null; s.wx = x; s.wy = y; return s; });
     link(segs, "nseg");
-    u32[wormSlot("wtails", n)] = segs[0]._a;
-    u32[wormSlot("wheads", n)] = segs[segs.length - 1]._a;
+    u32[tails + n] = segs[0]._a;
+    u32[heads + n] = segs[segs.length - 1]._a;
     growTime(n)[0] = +w.nextGrowthMove;
   }
   fillWater(doc.waterLevel);
@@ -805,7 +804,9 @@ function timersAndLights(owners, g, ctx) {
 }
 
 function fillDungeon(d, ctx) {
-  const keys = Object.keys(d.dungeons);
+  // dungeon numbers in ledger order (dungeon.c init_dungeons(): each dungeon's ledgers follow the
+  // previous one's); the map's member order means nothing (a writer may sort it)
+  const keys = Object.keys(d.dungeons).sort((a, b) => d.dungeons[a].ledgerStart - d.dungeons[b].ledgerStart);
   G.n_dgns = keys.length;
   keys.forEach((k, i) => importRec(G.dungeons[i], TB.DUNGEON, d.dungeons[k], ctx));
   importRec(G, TB.DUNGEON_STATE_SCALARS, d, ctx);

@@ -333,7 +333,10 @@ export const flagPairs = (name) => KIT.registry.enums[name].map((r) => [r.key, r
 
 // ---- schema: defaults, field types, enumerations -------------------------------------------------
 
+const resolved = new WeakMap(); // (schema nodes never change)
 function resolve(node) {
+  if (!node || typeof node !== "object") return node;
+  if (resolved.has(node)) return resolved.get(node);
   let n = node;
   const extra = [];
   while (n?.$ref?.startsWith("#/$defs/")) {
@@ -341,7 +344,9 @@ function resolve(node) {
     if (Object.keys(rest).length) extra.push(rest);
     n = KIT.schema.$defs[$ref.slice(8)];
   }
-  return extra.length ? Object.assign({}, n, ...extra.reverse()) : n;
+  const r = extra.length ? Object.assign({}, n, ...extra.reverse()) : n;
+  resolved.set(node, r);
+  return r;
 }
 function typeMatches(x, t) {
   if (t === "null") return x === null;
@@ -350,12 +355,27 @@ function typeMatches(x, t) {
   if (t === "integer") return Number.isInteger(x);
   return typeof x === t;
 }
-// the arm of a oneOf/anyOf a value belongs to, by its type and its discriminating constants
+// the arm of a oneOf/anyOf a value belongs to, by its type and its discriminating constants and
+// enumerations (an object's type selects its type-conditioned fields, a monster's placement its
+// migration fields), as the kit's canonical form picks it
+const keyed = new WeakMap();
+/** { k, arms }: the property whose enum/const values tell the object arms apart (value -> arm), or null. */
+function discriminator(n, arms) {
+  if (!keyed.has(n)) {
+    const rs = arms.map(resolve), values = (a, k) => { const p = resolve(a.properties?.[k]); return p?.enum ?? (p && "const" in p ? [p.const] : null); };
+    const k = Object.keys(rs[0].properties ?? {}).find((k) => {
+      const vs = rs.map((a) => values(a, k));
+      return vs.every(Boolean) && new Set(vs.flat()).size === vs.flat().length; // (disjoint)
+    });
+    keyed.set(n, k ? { k, arms: new Map(rs.flatMap((a) => values(a, k).map((v) => [v, a]))) } : null);
+  }
+  return keyed.get(n);
+}
 function arm(x, node) {
   let n = resolve(node);
   while (n && (n.oneOf || n.anyOf)) {
-    const arms = n.oneOf ?? n.anyOf;
-    n = resolve(arms.find((a0) => {
+    const arms = n.oneOf ?? n.anyOf, d = x && typeof x === "object" && !Array.isArray(x) ? discriminator(n, arms) : null;
+    n = d?.arms.get(x[d.k]) ?? resolve(arms.find((a0) => {
       const a = resolve(a0);
       if (a.type && ![a.type].flat().some((t) => typeMatches(x, t))) return false;
       if (a.const !== undefined && a.const !== x) return false;

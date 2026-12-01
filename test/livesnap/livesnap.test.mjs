@@ -15,7 +15,7 @@ const kitUrl = new URL("../../phase2/", import.meta.url);
 const kitSource = readFileSync(new URL("run-example.mjs", kitUrl), "utf8")
   .replace(/await main\(\)[\s\S]*$/, "")
   .replace("new URL('./', import.meta.url)", JSON.stringify(kitUrl.href))
-  .concat("\nexport { validateExportedSession, canonicalPortable };\n");
+  .concat("\nexport { validateExportedSession, canonicalPortable, pickSchemaBranch };\n");
 const kit = await import("data:text/javascript;base64," + Buffer.from(kitSource).toString("base64"));
 const json = (p) => JSON.parse(readFileSync(new URL(p, kitUrl), "utf8"));
 const schema = json("state/livesnap.schema.json"), registry = json("state/nethack-5.0.0.json");
@@ -114,8 +114,8 @@ test("importLivesnap refuses a record whose settings differ, or no record", asyn
   await assert.rejects(importLivesnap(record, { ...config, seed: 7 }), /seed/);
   await assert.rejects(importLivesnap(record, { ...config, nethackrc: rc("Wizard") }), /nethackrc/);
   await assert.rejects(importLivesnap({ format: "mazes-phase2-session-3", config }, config), /record/);
-  // what this game cannot resume as saved (FIELDS.md 2, 4.4): another ruleset, schema revision
-  // or profile, a capability it does not know, another RNG stream or the boundary reseeding mode
+  // what this game cannot resume as saved (FIELDS.md 2): another ruleset, schema revision
+  // or profile, a capability it does not know
   const changed = (f) => { const r = structuredClone(record); f(r.game); return r; };
   const refused = [
     [(g) => { g.manifest.ruleset.version = "5.0.1"; }, /ruleset.version/],
@@ -124,10 +124,13 @@ test("importLivesnap refuses a record whose settings differ, or no record", asyn
     [(g) => { g.manifest.profile = "c-load"; }, /manifest.profile/],
     [(g) => { g.parts.global.format = "nethack-livesnap-global-2"; }, /globalDocument.format/],
     [(g) => { g.manifest.requirements = ["example.other.v1"]; }, /requires example.other.v1/],
-    [(g) => { g.parts.global.rng.extra = g.parts.global.rng.core; }, /rng.extra/],
-    [(g) => { g.parts.global.rng.boundaryReseeding = { derivation: "level-streams-v1", masterSeed: "1", levels: [] }; }, /rng.boundaryReseeding/],
   ];
   for (const [f, why] of refused) await assert.rejects(importLivesnap(changed(f), config), why);
+  // a mode this game does not have is left out, not refused: the record's streams are installed
+  const reseeding = changed((g) => { g.parts.global.rng.boundaryReseeding = { derivation: "level-streams-v1", masterSeed: "1", levels: [] }; });
+  const { session: seeded } = await importLivesnap(reseeding, config);
+  assert.deepEqual(canon(await seeded.exportLivesnap()), canon(record));
+  await seeded.close();
   const { session: resumed } = await importLivesnap(structuredClone(record), config);
   await resumed.close();
 });
@@ -156,6 +159,68 @@ test("the example's Base save: exported at its boundary, and resumed", async () 
   assert.deepEqual(resumed.observation.screen, example.reference.screens[at]);
   for (const k of example.segments[1].keys) assert.deepEqual((await resumed.session.step(k)).screen, example.reference.screens[++at]);
   await resumed.session.close();
+});
+
+// A record as another writer may put it on the wire: every member equal to its schema default left
+// out (FIELDS.md 1), and the members of every map in another order (map order means nothing).
+function elided(x, node) {
+  const s = kit.pickSchemaBranch(x, node, schema);
+  if (Array.isArray(x)) return s?.items ? x.map((y) => elided(y, s.items)) : x;
+  if (!x || typeof x !== "object") return x;
+  const out = {}, props = s?.properties ?? {}, more = typeof s?.additionalProperties === "object" ? s.additionalProperties : null;
+  for (const k of Object.keys(x).reverse()) {
+    const p = props[k] ?? more;
+    if (p?.["x-livesnap-default"] && JSON.stringify(x[k]) === JSON.stringify(p.default)) continue;
+    out[k] = p ? elided(x[k], p) : x[k];
+  }
+  return out;
+}
+
+// The kit's reference saves (their maps sorted by key, their defaults left out) and a record of
+// our own in that form are imported as written: exported again at once, each is itself.
+test("a record in another writer's form is imported as written", async () => {
+  for (const name of ["base", "quendor"]) {
+    const save = json(`example/${name}.livesnap.json`);
+    const { session } = await importLivesnap(structuredClone(save), save.config, {});
+    assert.deepEqual(differences(canon(await session.exportLivesnap()), canon(save)), [], name);
+    await session.close();
+  }
+  // a lit oil lamp (light origin), an egg and a statue: their type fields at defaults
+  const config = { seed: 13, datetime: "20260115120000", nethackrc: rc("Valkyrie") };
+  const { session } = await play(config, [" ", WISH, ...keys("oil lamp\n"), "a", "e", WISH, ...keys("egg\n"), WISH, ...keys("statue\n")]);
+  const record = await session.exportLivesnap();
+  await session.close();
+  const other = { ...record, game: elided(record.game, schema.$defs.bundle) };
+  const resumed = await importLivesnap(other, config, {});
+  assert.deepEqual(differences(canon(await resumed.session.exportLivesnap()), canon(record)), []);
+  await resumed.session.close();
+});
+
+// Each field of a reference save is installed as written: one field at a time changed to another
+// legal value, the record exported again at once shows exactly that change.
+test("a reference save's fields are each imported as written", async () => {
+  const changes = [
+    (g) => { g.parts.global.hero.luck.base = 3; },
+    (g) => { g.parts.global.hero.attributes.strength.exercise = 4; },
+    (g) => { g.parts.global.hero.health.current = 9; },
+    (g) => { g.parts.global.hero.conduct.food = 2; },
+    (g) => { g.parts.global.gameplayFlags.showExperience = true; },
+    (g) => { g.parts.global.commandContext.lastHitPosition = [5, 5]; },
+    (g) => { g.parts.global.history.repeatSuppressionMessage = "You hear a door open."; },
+    (g) => { g.parts.global.knowledge.eggKnowledge.kitten = true; },
+    (g) => { g.parts.global.progress.monsterVitality.newt.died = 2; },
+    (g) => { g.parts["level:1"].entities.objects["object:5"].blessed = true; },
+    (g) => { g.parts["level:1"].entities.objects["object:9"].historic = true; },
+    (g) => { g.parts["level:1"].entities.monsters["monster:46"].extra.pet.abuse = 1; },
+    (g) => { g.parts["level:1"].entities.monsters["monster:14"].fleeTurns = 7; },
+  ];
+  for (const change of changes) {
+    const record = structuredClone(baseSave);
+    change(record.game);
+    const { session } = await importLivesnap(structuredClone(record), record.config, {});
+    assert.deepEqual(differences(canon(await session.exportLivesnap()), canon(record)), [], String(change));
+    await session.close();
+  }
 });
 
 // The presentation's display options are applied on import (FIELDS.md 14): a record whose options
