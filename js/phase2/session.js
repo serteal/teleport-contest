@@ -9,13 +9,15 @@
 // insight.c patches.
 //
 // How a key is played (step()):
-//   1. snapshot - `live` (host/snapshot.js) holds the game as it was at the last top of
-//      moveloop_core() it passed: heap, file-system journal mark, runtime marks, signal
-//      table and the extension host's state.  atBoundary() takes it there.
-//   2. rewind   - runOnce() restores it.
+//   1. snapshot - `live` (host/snapshot.js) holds the game as it was at the last command
+//      point of moveloop_core() it passed, where it is about to read a command (or the top
+//      of an iteration that reads none): heap, file-system journal mark, runtime marks,
+//      signal table and the extension host's state.  atBoundary() takes it there, copying
+//      only the heap pages that changed in the ranges that can hold state (heapRanges()).
+//   2. rewind   - runOnce() restores it (those ranges of the heap).
 //   3. replay   - nhjs_session_run() (sys/c2js/nhjs_tty_api.c) enters the move loop again
-//      (its phase, in the restored heap, says the loop is entered: it calls moveloop_core()
-//      at once; nothing of a JS call stack is kept or needed),
+//      (its phase, in the restored heap, says where: at a command point it calls rhack() at
+//      once; nothing of a JS call stack is kept or needed),
 //      and keyRead() hands the game history.keys from the move's first key on: the game being
 //      deterministic, the keys typed before give the same results again, and only what
 //      follows the previous observation is reported (frames once key `newFrom` is reached,
@@ -36,8 +38,8 @@
 //               point before, each one able to roll back its stretch of file changes.
 // restore() takes the game back: it rolls back the journals and rewinds the pages of every
 // undone point, newest first, copies the image into the heap, restores the runtime, signals
-// and extension host state, and takes `live` there again.  The heap is then at the top of
-// moveloop_core(), before the code that runs once per command: `parked` until the next run.
+// and extension host state, and takes `live` there again.  The heap is then at the command
+// point, about to read the next command: `parked` until the next run.
 // Everything of the game's state is in what that puts back: the PRNG streams (rnd.c's
 // rnglist[]), the undo conduct and every other C global are heap bytes; the RNG log and the
 // game's files are file-system nodes; api.state is in the extension host's state.  An undo
@@ -101,7 +103,7 @@ import { isGameEnd } from "../host/endgame.js";
 import { utf8Bytes } from "../host/utf8.js";
 import { isFile } from "../host/vfs.js";
 import { restorePersistentVfs, snapshotPersistentVfs } from "../persistence.js";
-import { rt_state_restore } from "../rt/heap.js";
+import { rt_state_restore, rt_state_save } from "../rt/heap.js";
 import { addr_of } from "../rt/struct.js";
 import { History } from "./history.js";
 import { LoopResume } from "./loop-resume.js";
@@ -124,9 +126,9 @@ async function loadEngine() {
       import("../ext/host.js"), // the extension host (it imports the game's modules too)
       import("../livesnap/codec.js"), // Livesnap's message moves are tracked in every game
     ]);
-    const { iflags, program_state, svm, gc, u } = decl;
+    const { iflags, program_state, svm, gc, gm, go, u } = decl;
     const { ExtensionHost, NeedImport } = ext;
-    engine = { machine, iflags, program_state, svm, gc, u, commandInp: hack.commandInp, screenAt: addr_of(termcap.nomux_buf),
+    engine = { machine, iflags, program_state, svm, gc, gm, go, u, commandInp: hack.commandInp, screenAt: addr_of(termcap.nomux_buf),
       ExtensionHost, NeedImport, trackMessageMoves: moves.trackMessageMoves };
   }
   return engine;
@@ -134,6 +136,8 @@ async function loadEngine() {
 
 // What of the heap can differ between two boundaries a and b ({ arena, sp, top }): the
 // statics in use, the C library's data, the live C stack and malloc's heap (host/boot.js).
+// Below the stack pointer the stack is dead: the game's frames are zeroed when made there
+// (rt/heap.js stack_alloc()).
 function heapRanges(layout, a, b) {
   return [
     [0, Math.max(a.arena, b.arena)],
@@ -188,7 +192,7 @@ class Session {
   hooks; // machineHooks(): machine.current while this session plays
   live = new MachineSnapshot(spare.pop()); // the last boundary passed (overview, step 1)
   liveLimits = null; // { arena, sp, top } at that boundary (heapRanges())
-  liveAtBoundary = false; // live was taken at a top of moveloop_core(), not by start()
+  liveWhere = null; // where live was taken: atBoundary()'s `where`, null by start()
   loops = new LoopResume(this); // the loop tops of the move being played
   waitingAt = 0; // the key the game waits for
   rngFrom = 0; // RNG log bytes reported so far
@@ -211,7 +215,7 @@ class Session {
   newFrom; replaying; resuming; frames; awaitingCommand; commandAt; parked; importing; error;
   // history
   image = new PageImage(spare.pop()); // the heap at the current point's boundary
-  imageLimits = null; // { arena, sp, top } at the image's boundary
+  unsaved = new Set(); // the pages live's takes copied since the image was last advanced
   journals = []; // file-system journals of the boundaries passed since the current point
   request = null; // #undo, #redo or a cancelled # prompt, answered once the move ends
   redoing = null; // while redone moves replay: the key indices where they end
@@ -324,14 +328,15 @@ class Session {
       // nhjs_js_resume() from nhjs_loop_top(), the loop tops of getpos.c and wizcmds.c
       resume: (id, vars, key) => this.loops.reached(id, vars, key),
       // nhjs_js_boundary(where): 0 once before moveloop_start(), 1 at the top of every
-      // moveloop_core() (nhjs_moveloop_boundary(), allmain.c patch)
+      // moveloop_core() (nhjs_moveloop_boundary()), 2 where it is about to read a command
+      // (nhjs_command_boundary(), allmain.c patches)
       boundary: (where) => {
-        if (this.importer && where) { // the first moveloop_core(): the record replaces the boot game
-          const replace = this.importer;
+        const replace = where === 1 && this.importer;
+        if (replace) { // the first moveloop_core(): the record replaces the boot game
           this.importer = null;
           replace();
         }
-        this.atBoundary();
+        this.atBoundary(where, replace);
       },
       // nhjs_install_data_files() from nhjs_install_data(): the game's data files (js/dat)
       installData: () => {
@@ -402,13 +407,17 @@ class Session {
   // One run (steps 2 and 3 of the overview); true when the game stopped to import modules.
   runOnce(newFrom) {
     const { clib, entry } = this.machine;
-    this.live.restore(this.machine);
+    // what the run before may have changed: past live's arena only what it made (rt_state_save())
+    const limits = this.liveLimits;
+    this.live.restore(this.machine, limits ? heapRanges(clib.layout, limits, { ...limits, arena: rt_state_save().next }) : undefined);
     this.loops.rerun();
-    this.resuming = this.liveAtBoundary;
+    this.resuming = this.liveWhere === 0 || this.liveWhere === 1;
     this.newFrom = newFrom;
     this.replaying = newFrom !== null;
     this.frames = [];
-    this.awaitingCommand = false;
+    // a run from a command point is at its boundary: parse()'s first key is the command's, as
+    // when the run passed the point (keyRead(): the point's record, an import's atCommand)
+    this.awaitingCommand = this.liveWhere === 2;
     this.commandAt = -1;
     this.request = null;
     this.parked = false;
@@ -461,18 +470,28 @@ class Session {
     if (anim && !this.replaying) this.frames.push(screenOf(this.screenBytes(), this.cursor));
   }
 
-  atBoundary() {
-    this.awaitingCommand = true;
-    // a run from the live snapshot first comes back to the boundary it was taken at
+  // Where play can be resumed: the top of moveloop_core() (where 1, or 0 before the loop) or
+  // its command point (where 2: the game is about to read a command, rhack()).  The live
+  // snapshot is taken at the command point; at a top only while an action of several turns
+  // goes on (gm.multi, go.occupation: no command is read in between), and after an import.
+  // A run from the command point does not play the turn's monster moves and once-per-turn
+  // work again, which the top's iteration does before it.
+  atBoundary(where, imported) {
+    if (where === 2) this.awaitingCommand = true;
+    // a run from a snapshot at a top first comes back to the top it was taken at
     if (this.resuming) {
       this.resuming = false;
       return;
     }
+    const { gm, go } = this.engine;
+    if (where === 1 && !imported && !gm.multi && !go.occupation) return;
+    const { clib } = this.machine;
     this.journals.push(this.vfs.journal); // the file changes since the last take (its mark())
-    this.live.take(this.machine, this.extra);
+    const limits = { arena: rt_state_save().next, sp: clib.stackSave(), top: clib.sbrk(0) >>> 0 };
+    for (const page of this.live.take(this.machine, this.extra, this.liveLimits && heapRanges(clib.layout, limits, limits))) this.unsaved.add(page);
     this.loops.clear();
-    this.liveAtBoundary = true;
-    this.liveLimits = { arena: this.live.rt.next, sp: this.machine.clib.stackSave(), top: this.live.top };
+    this.liveWhere = where;
+    this.liveLimits = limits;
   }
 
   screenBytes() {
@@ -523,9 +542,9 @@ class Session {
 
   // The heap image moves to the live snapshot; returns the old pages (added to `back`).
   advanceImage(back) {
-    const ranges = heapRanges(this.machine.clib.layout, this.liveLimits, this.imageLimits ?? this.liveLimits);
-    this.imageLimits = this.liveLimits;
-    return this.image.advance(this.live.bytes, ranges, back);
+    const changed = this.image.advance(this.live.bytes, this.unsaved, back);
+    this.unsaved.clear();
+    return changed;
   }
 
   record(keyIndex) {
@@ -595,10 +614,11 @@ class Session {
     m.signals.clear();
     for (const [k, v] of target.signals) m.signals.set(k, v);
     this.extensionHost.restore(target.ext);
-    this.live.take(m, this.extra);
+    this.live.take(m, this.extra); // all of it: live, heap and image are the same bytes again
+    this.unsaved.clear();
     this.loops.clear();
-    this.liveAtBoundary = true;
-    this.imageLimits = this.liveLimits = target.limits;
+    this.liveWhere = 2;
+    this.liveLimits = target.limits;
     this.waitingAt = target.keyIndex;
     this.rngFrom = target.rngEnd;
     this.parked = true;

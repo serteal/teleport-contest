@@ -485,8 +485,15 @@ export function moveloop_core() { /* void */
     } else if (gm.multi == 0) {
         ckmailstatus();
 
+        nhjs_command_boundary(); /* the session snapshots the game here and resumes
+                                    it with rhack() and moveloop_core_end() */
         rhack(0);
     }
+    moveloop_core_end();
+}
+
+/* the rest of moveloop_core(), after the command */
+export function moveloop_core_end() { /* void */
     if (u.utotype)       /* change dungeon level */
         deferred_goto(); /* after rhack() */
 
@@ -1029,6 +1036,7 @@ import { sanity_check } from "./wizcmds.js";
 import { clear_bypasses } from "./worn.js";
 import { makewish } from "./zap.js";
 import { nhjs_moveloop_boundary, nhjs_moveloop_entry } from "../sys/c2js/nhjs_tty_api.js";
+import { nhjs_command_boundary } from "../sys/c2js/nhjs_tty_api.js";
 import { get_nhuuid } from "../sys/unix/unixmain.js";
 const struct_lua_State = record_or_opaque("struct_lua_State");
 const __FILE__ = "allmain.c";

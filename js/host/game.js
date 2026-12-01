@@ -132,7 +132,8 @@ export class Game {
         return log.key(i);
       },
       capture: (anim, seq, animId, cx, cy, screen) => log.capture(anim, seq, animId, cx, cy, screen),
-      boundary: this._interactive ? () => this._atBoundary() : () => {},
+      // the tops of moveloop_core() (where 0, 1), not its command points (2)
+      boundary: (where) => this._interactive && where !== 2 && this._atBoundary(),
       installData: () => {
         for (const [path, data] of entry.dataFiles()) vfs.writeFile(path, data, fileMode);
       },

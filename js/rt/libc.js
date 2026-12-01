@@ -210,10 +210,22 @@ export function snprintf(buf, n, fmt, ...args) {
   }
   return residue_snprintf(buf, n, fmt, ...args);
 }
-// fprintf stays in the residue: musl's vfprintf writes a line in pieces (the text before the
-// newline is copied into the FILE buffer, the newline flushes); a JS fwrite of the whole line
-// would go straight to the file - same output, but different (dead) FILE buffer bytes in the heap.
-export const fprintf = residue_fprintf;
+// fprintf: the text formatted here goes to the residue's fwrite, written to the file as musl's
+// vfprintf would (which hands it over in pieces: the bytes left in the FILE buffer, no longer
+// read, differ).  The RNG log is written this way, a line per PRNG call.
+export function fprintf(f, fmt, ...args) {
+  if (f && typeof fmt === "number") {
+    const p = planFor(fmt);
+    if (p && formatJS(p, args, 0)) {
+      const sp = machine.getSP(), n = tmp.length, buf = stack_alloc(n + 1);
+      putJS(buf, n + 1);
+      const r = fwrite(buf, 1, n, addr(f));
+      machine.setSP(sp);
+      return r === n ? n : -1;
+    }
+  }
+  return residue_fprintf(f, fmt, ...args);
+}
 export const vsnprintf = residue("vsnprintf");
 export const vsprintf = residue("vsprintf");
 export const printf = residue("printf");

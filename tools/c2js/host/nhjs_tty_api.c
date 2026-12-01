@@ -14,9 +14,11 @@
  *   - main() hands the game loop over to nhjs_session_run() when it
  *     reaches moveloop(); from then on moveloop_core() is called from
  *     here, and nhjs_js_boundary() is called at the top of every
- *     iteration (and once before moveloop_start()).  These are the
- *     points from which a snapshot of the heap and filesystem can be
- *     resumed by simply calling nhjs_session_run() again.
+ *     iteration (and once before moveloop_start()), and where an
+ *     iteration is about to read a command (nhjs_command_boundary()).
+ *     These are the points from which a snapshot of the heap and
+ *     filesystem can be resumed by simply calling nhjs_session_run()
+ *     again.
  *
  * Exit paths (exit(), abort(), error()) end the segment by throwing out of
  * the engine; the JS host keeps every frame captured before that.
@@ -46,6 +48,7 @@
 extern int nhjs_unix_main(int, char **);
 extern void rng_log_init(void);
 extern void moveloop_start(boolean);
+extern void moveloop_core_end(void);
 extern void nhjs_install_data_files(void);
 
 char erase_char = '\177';
@@ -64,7 +67,8 @@ enum nhjs_phase {
     NHJS_NOT_STARTED = 0, /* nhjs_unix_main() has not been called */
     NHJS_IN_MAIN,         /* inside main(): options, character selection */
     NHJS_ENTERED,         /* main() reached moveloop() */
-    NHJS_LOOP             /* moveloop_core() iterations */
+    NHJS_LOOP,            /* moveloop_core() iterations */
+    NHJS_COMMAND          /* at nhjs_command_boundary() */
 };
 
 #define NHJS_JUMP_EXHAUSTED 1
@@ -217,6 +221,15 @@ nhjs_moveloop_boundary(void)
     nhjs_js_boundary(1);
 }
 
+/* in moveloop_core(), where it is about to read a command (rhack(0)) */
+void
+nhjs_command_boundary(void)
+{
+    nhjs_phase = NHJS_COMMAND; /* a snapshot taken now resumes there */
+    nhjs_js_boundary(2);
+    nhjs_phase = NHJS_LOOP;
+}
+
 /* Run until the host runs out of keys (returns 0).  The game ending
    (exit(), abort()) throws instead. */
 int
@@ -238,6 +251,11 @@ nhjs_session_run(void)
         nhjs_js_boundary(0);
         moveloop_start(nhjs_resuming);
         nhjs_phase = NHJS_LOOP;
+    }
+    if (nhjs_phase == NHJS_COMMAND) {
+        nhjs_phase = NHJS_LOOP;
+        rhack(0);
+        moveloop_core_end();
     }
     for (;;)
         moveloop_core();

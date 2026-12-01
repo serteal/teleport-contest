@@ -75,5 +75,35 @@ moveloop_start(boolean resuming)
         },
       ],
     },
+    {
+      why: "Play can also be resumed where the game is about to read a command, after the monsters' moves and the once-per-turn work.",
+      edits: [
+        {
+          find: "void maybe_do_tutorial(void);\n",
+          replace: "void maybe_do_tutorial(void);\nvoid moveloop_core_end(void);\n",
+        },
+        {
+          find: String.raw`        rhack(0);
+    }
+    if (u.utotype)       /* change dungeon level */`,
+          replace: String.raw`        nhjs_command_boundary(); /* the session snapshots the game here and resumes
+                                    it with rhack() and moveloop_core_end() */
+        rhack(0);
+    }
+    moveloop_core_end();
+}
+
+/* the rest of moveloop_core(), after the command */
+void
+moveloop_core_end(void)
+{
+    if (u.utotype)       /* change dungeon level */`,
+        },
+        {
+          find: "    extern void nhjs_moveloop_boundary(void);\n",
+          replace: "    extern void nhjs_moveloop_boundary(void), nhjs_command_boundary(void);\n",
+        },
+      ],
+    },
   ],
 };

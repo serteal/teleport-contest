@@ -14,9 +14,11 @@
  *   - main() hands the game loop over to nhjs_session_run() when it
  *     reaches moveloop(); from then on moveloop_core() is called from
  *     here, and nhjs_js_boundary() is called at the top of every
- *     iteration (and once before moveloop_start()).  These are the
- *     points from which a snapshot of the heap and filesystem can be
- *     resumed by simply calling nhjs_session_run() again.
+ *     iteration (and once before moveloop_start()), and where an
+ *     iteration is about to read a command (nhjs_command_boundary()).
+ *     These are the points from which a snapshot of the heap and
+ *     filesystem can be resumed by simply calling nhjs_session_run()
+ *     again.
  *
  * Exit paths (exit(), abort(), error()) end the segment by throwing out of
  * the engine; the JS host keeps every frame captured before that.
@@ -41,6 +43,7 @@ global_scalar("kill_char", char, ord('\x15'));
     const NHJS_IN_MAIN = NHJS_NOT_STARTED + 1;
     const NHJS_ENTERED = NHJS_IN_MAIN + 1;
     const NHJS_LOOP = NHJS_ENTERED + 1;
+    const NHJS_COMMAND = NHJS_LOOP + 1;
 
 export const NHJS_JUMP_EXHAUSTED = 1;
 export const NHJS_JUMP_ENTERED = 2;
@@ -176,6 +179,13 @@ export function nhjs_moveloop_boundary() { /* void */
     nhjs_js_boundary(1);
 }
 
+/* in moveloop_core(), where it is about to read a command (rhack(0)) */
+export function nhjs_command_boundary() { /* void */
+    nhjs_phase[0] = NHJS_COMMAND; /* a snapshot taken now resumes there */
+    nhjs_js_boundary(2);
+    nhjs_phase[0] = NHJS_LOOP;
+}
+
 /* Run until the host runs out of keys (returns 0).  The game ending
    (exit(), abort()) throws instead. */
 export function nhjs_session_run() { /* int */
@@ -196,6 +206,11 @@ export function nhjs_session_run() { /* int */
         nhjs_js_boundary(0);
         moveloop_start(nhjs_resuming[0]);
         nhjs_phase[0] = NHJS_LOOP;
+    }
+    if (nhjs_phase[0] == NHJS_COMMAND) {
+        nhjs_phase[0] = NHJS_LOOP;
+        rhack(0);
+        moveloop_core_end();
     }
     for (;;)
         moveloop_core();
@@ -430,7 +445,8 @@ import {
 import { setjmp_caught } from "../../rt/setjmp.js";
 import { _ } from "../../rt/strings.js";
 import { addr_of, array_of, ptr_to, ref_of } from "../../rt/struct.js";
-import { moveloop_core, moveloop_start } from "../../src/allmain.js";
+import { moveloop_core, moveloop_core_end, moveloop_start } from "../../src/allmain.js";
+import { rhack } from "../../src/cmd.js";
 import { gl, gt, iflags, program_state, svh, svp } from "../../src/decl.js";
 import { fqname, set_levelfile_name } from "../../src/files.js";
 import { strncmpi } from "../../src/hacklib.js";

@@ -31,7 +31,7 @@
 // and with any undo or redo.
 
 import { rt_state_redo, rt_state_since } from "../rt/heap.js";
-import { PAGE, pageComparer } from "./page-image.js";
+import { PAGE, pageComparer } from "../host/snapshot.js";
 
 /** on false: every key runs its whole move again; strict: a run that does not pass the tops of the run before throws. */
 export const loopResume = { on: true, strict: false };
@@ -155,13 +155,14 @@ function sameState(a, b) {
 }
 
 // The heap pages (page number -> copy) that differ from the live snapshot `live`: of the
-// runtime's arena in use (up to `arena`) and of the C library's data, the C stack and malloc's heap.
+// runtime's arena in use (up to `arena`), the C library's data, the C stack in use and malloc's heap.
 function heapPages(clib, live, arena) {
   const heap = clib.HEAPU8;
   const differs = pageComparer(heap, live.bytes);
   const pages = new Map();
   const last = Math.floor(live.bytes.length / PAGE); // pages past the image's array differ
-  for (const [from, to] of [[0, arena], [clib.layout.globalBase, clib.sbrk(0) >>> 0]]) {
+  const { globalBase, stackEnd } = clib.layout;
+  for (const [from, to] of [[0, arena], [globalBase, stackEnd], [clib.stackSave(), clib.sbrk(0) >>> 0]]) {
     for (let page = Math.floor(from / PAGE); page * PAGE < to; page++) {
       if (page < last && !differs(page * PAGE)) continue;
       pages.set(page, heap.slice(page * PAGE, page * PAGE + PAGE));
