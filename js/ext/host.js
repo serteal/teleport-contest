@@ -124,10 +124,11 @@
 // door) or that last only inside one operation (painting, teleporting), and
 // `fetchedStashes` (set only once the game is over).
 //
-// Failures: nothing here catches a module's errors.  A configuration the constructor refuses
-// makes createSession() throw; a refusal in load() (a declaration that breaks API.md), or an
-// error thrown by install(), a builder or a listener, unwinds out of the C code and ends the
-// game (session.js runOnce(): phase 'terminal'; an import throws it).
+// Failures: a configuration the constructor refuses makes createSession() throw; a refusal in
+// load() (a declaration that breaks API.md) or an error thrown by install() unwinds out of the
+// C code and ends the game (session.js runOnce(): phase 'terminal'; an import throws it).  In
+// play a module's error does not end the game (guarded()): a listener that throws answers
+// undefined, a builder that throws leaves its level as far as it got; host.errors keeps them.
 //
 // Livesnap: exportState() / importState() give the api.state maps and the added types as
 // FIELDS.md 4.1.1 modules.v1; exportLevels() / importLevels() the map descriptions as
@@ -138,6 +139,9 @@ import { _ } from "../rt/strings.js";
 import { ptr_to, view } from "../rt/struct.js";
 import { char } from "../rt/ctypes.js";
 import { stack_array, stack_var } from "../rt/locals.js";
+import { stack_frame, stack_pop } from "../rt/heap.js";
+import { LongJmp } from "../rt/setjmp.js";
+import { isGameEnd } from "../host/endgame.js";
 import { gi, gm, program_state, svc, svh, svl, u } from "../src/decl.js";
 import { struct_monst } from "../src/monst.h.js";
 import { struct_obj, OBJ_FLOOR, OBJ_BURIED, OBJ_MIGRATING } from "../src/obj.h.js";
@@ -174,6 +178,23 @@ import {
 } from "./content.js";
 import { LevelLua, World, flushReflections, makeApi, mapGlyphinfo, teleportLanding, transferLanding } from "./api.js";
 
+/**
+ * f() for module code in play (a listener, a builder): an error it throws is noted in
+ * host.errors and f's answer is undefined; the game's own unwinding (a longjmp to wait for a
+ * key, the game's end) goes on through.
+ */
+function guarded(host, f) {
+  const sp = stack_frame();
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof LongJmp || isGameEnd(e)) throw e;
+    stack_pop(sp);
+    host.errors.push(e);
+    return undefined;
+  }
+}
+
 /** Thrown out of the running game when module code must be imported first (session.js run()). */
 export class NeedImport extends Error {
   constructor(promise) {
@@ -194,6 +215,7 @@ export class ExtensionHost {
     for (const l of this.listings) checkApiUse(l);
     this.enabled = defaultSelection(this.listings);
     this.modsErrors = [];
+    this.errors = []; // what module code threw in play (guarded()); not game state
     this.states = new ModuleStates();
     this.world = new World();
     // the loaded modules, from load() on: { modules: [{ id, listing, ns, content, definition,
@@ -283,7 +305,8 @@ export class ExtensionHost {
     if (!mods.length || this.game) return;
     const importing = this.importModules();
     if (importing) throw new NeedImport(importing);
-    const game = { modules: [], hooks: new Hooks(), branch: null, types: null, notices: [] };
+    const hooks = new Hooks((fn, payload) => guarded(this, () => fn(payload)));
+    const game = { modules: [], hooks, branch: null, types: null, notices: [] };
     this.game = game;
     for (const listing of mods) {
       const ns = this.namespaces.get(listing.id);
@@ -546,7 +569,7 @@ function makeEntryPoints(host) {
       const { module, build } = found;
       host.world.building = { lua: new LevelLua(L, host, module), module };
       try {
-        build(module.api);
+        guarded(host, () => build(module.api));
       } finally {
         host.world.building = null;
       }

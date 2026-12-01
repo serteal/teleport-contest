@@ -55,10 +55,10 @@
 //   points is refused; the key must be a string other than "__proto__".
 // - Hook dispatch: listeners run in config.jsModules order, then registration order; each
 //   gets its own structuredClone of the payload; a listener returning a Promise (a thenable)
-//   is refused.  Rules: admission (the first `false` ends it; cmd_before also "handled"),
-//   first_true (the first `true` ends it; object_used also "used_up"), message (the first
-//   non-empty string), observe (all run, answers ignored; object_used "loot" and "broken"
-//   too).
+//   is refused; one that throws answers undefined (host.js, Failures).  Rules: admission (the
+//   first `false` ends it; cmd_before also "handled"), first_true (the first `true` ends it;
+//   object_used also "used_up"), message (the first non-empty string), observe (all run,
+//   answers ignored; object_used "loot" and "broken" too).
 // - Notices: title 1..60 printable characters; text printable ASCII lines of at most 79
 //   characters, a final empty line dropped; listed in the help menu after the NetHack license.
 
@@ -563,8 +563,10 @@ export const HOOK_EVENTS = Object.keys(RULES);
 
 /** The listeners of the enabled modules: register() during install, dispatch() in play. */
 export class Hooks {
-  constructor() {
+  /** call(fn, payload) calls a listener (host.js: one that throws answers undefined). */
+  constructor(call = (fn, payload) => fn(payload)) {
     this.listeners = new Map(HOOK_EVENTS.map((e) => [e, []])); // event -> [{ module, fn }]
+    this.call = call;
   }
 
   register(module, event, fn) {
@@ -587,7 +589,7 @@ export class Hooks {
     if (event === "object_used" && OBSERVED_USES.includes(payload.how)) rule = "observe";
     for (const { module, fn } of this.listeners.get(event)) {
       if (!filter(module)) continue;
-      const answer = fn(payload === undefined ? undefined : structuredClone(payload));
+      const answer = this.call(fn, payload === undefined ? undefined : structuredClone(payload));
       if (answer && typeof answer.then === "function") refuse(module.id, `a ${event} listener returned a Promise the host cannot wait for`);
       if (rule === "admission" && (answer === false || (event === "cmd_before" && answer === "handled"))) return answer;
       if (rule === "first_true" && (answer === true || (event === "object_used" && answer === "used_up"))) return answer;

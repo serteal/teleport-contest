@@ -232,3 +232,33 @@ test("objects_at lists a square oldest first, by the floor chain, also under a b
   assert.deepEqual(api.objects_at(x, y).map((o) => o.id), ["arrow", "boulder", "dagger"]);
   session.close();
 });
+
+test("module code that throws in play does not end the game: the listener answers nothing", async () => {
+  const { openSession } = await import("../../js/phase2/session.js");
+  const { InMemoryStorage } = await import("../../js/storage.js");
+  // on #pray: a question (its key waited for, the game unwinding to wait), then an error
+  // thrown in the middle of an operation's C call (api.teleport off the map) and a plain one
+  const index = `export function install(api) {
+  api.on("cmd_before", (c) => { if (c === "pray") { api.yn("Go on?"); api.teleport(0, 99); } return true; });
+  api.on("cmd_before", (c) => { if (c === "search") throw new Error("boom"); return true; });
+  api.on("end_turn", () => api.state.set("turns", (api.state.get("turns") ?? 0) + 1));
+}`;
+  const thrower = { id: "thrower", entry: "index.mjs", files: { "index.mjs": index,
+    "module.json": JSON.stringify({ id: "thrower", version: 1, name: "Thrower", description: "", defaultEnabled: true, entry: "index.mjs" }) } };
+  const config = { seed: 2026, datetime: "20260115120000", tzOffset: 0, historyLimit: 100, jsModules: [thrower],
+    nethackrc: "OPTIONS=name:Wizard,role:Valkyrie,race:human,gender:female,align:neutral\nOPTIONS=playmode:debug,!tutorial,!autopickup,!mail,pettype:none\n" };
+  const { session } = await openSession(config, new InMemoryStorage());
+  let o = await session.step(" ");
+  for (const k of ["s", "#", "p", "r", "a", "y", "\n"]) o = await session.step(k);
+  assert.equal(o.screen.cells[0].map((c) => c.ch).join("").trim(), "Go on? [yn] (n)");
+  o = await session.step("y");
+  while (o.phase !== "command") o = await session.step(o.screen.cells[0].map((c) => c.ch).join("").includes("[yn]") ? "n" : " ");
+  assert.equal(session.error, undefined);
+  // (noted at each run of the move: a move is run again for each of its keys)
+  assert.deepEqual([...new Set(session.extensionHost.errors.map((e) => e.message))], ["boom", "api.teleport: (0, 99) is off the map"]);
+  // each command went on natively: the search took its turn, every end_turn listener ran
+  assert.equal(session.extensionHost.states.get("thrower", "turns") >= 2, true);
+  o = await session.step("s");
+  assert.equal(o.phase, "command");
+  session.close();
+});

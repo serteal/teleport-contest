@@ -31,7 +31,7 @@ async function play(letter, keys, check) {
     screens.push(rows);
     if (rows.some((r) => r.endsWith("--More--"))) queue.unshift(" ");
   }
-  assert.equal(session.error, undefined, String(session.error?.stack));
+  assert.equal(session.error ?? session.extensionHost.errors[0], undefined, String((session.error ?? session.extensionHost.errors[0])?.stack));
   check?.(session);
   session.close();
   return { tops: screens.map((r) => r[0]), seen: (text) => screens.some((rows) => rows.some((r) => r.includes(text))) };

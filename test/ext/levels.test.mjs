@@ -36,7 +36,7 @@ async function visit(letter, keys) {
     const o = await session.step(k);
     lines.push(o.screen.cells[0].map((c) => c.ch).join("").trim());
   }
-  assert.equal(session.error, undefined, String(session.error?.stack));
+  assert.equal(session.error ?? session.extensionHost.errors[0], undefined, String((session.error ?? session.extensionHost.errors[0])?.stack));
   assert.ok(!session.ended);
   session.close();
   return { lines, reached };
@@ -96,6 +96,6 @@ test("the help menu lists the notices; #conduct names the branch's rules and con
   const conduct = rows(await session.step("\n"));
   assert.ok(conduct.some((l) => l.endsWith("You haven't violated any Quendor rules.")));
   assert.ok(conduct.some((l) => l.endsWith("You have been xyzzyless (no egg flight, no mirror return).")));
-  assert.equal(session.error, undefined);
+  assert.equal(session.error ?? session.extensionHost.errors[0], undefined);
   session.close();
 });

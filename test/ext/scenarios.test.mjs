@@ -29,7 +29,7 @@ async function scenario(letter, keys) {
   session.extensionHost.trace = (n) => reached.add(n);
   const lines = [];
   for (const k of [" ", "\x16", "?", "\n", ">", letter, ...keys]) lines.push((await session.step(k)).screen.cells[0].map((c) => c.ch).join("").trim());
-  assert.equal(session.error, undefined, String(session.error?.stack));
+  assert.equal(session.error ?? session.extensionHost.errors[0], undefined, String((session.error ?? session.extensionHost.errors[0])?.stack));
   session.close();
   return { lines, reached, saw: (re) => assert.ok(lines.some((l) => re.test(l)), String(re)) };
 }
@@ -79,6 +79,6 @@ test("the trophy case: looted, it becomes the stash, disclosed after the possess
   assert.ok(rows.some((r) => r[0] === "You put a +1 spear into the trophy case."));
   assert.ok(rows.at(-1).includes("Contents of the trophy case:"));
   assert.ok(reached.has("on:object_used")); // the loot
-  assert.equal(session.error, undefined);
+  assert.equal(session.error ?? session.extensionHost.errors[0], undefined);
   session.close();
 });

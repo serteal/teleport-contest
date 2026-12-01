@@ -94,7 +94,7 @@ export async function play(script, options = {}) {
     if (fn) globalThis.__play.next = () => fn(ctx);
     const o = await session.step(key);
     if (o.phase === "command") globalThis.__play.next = null; // (kept while the move goes on)
-    if (session.error) throw session.error;
+    if (session.error ?? session.extensionHost.errors[0]) throw session.error ?? session.extensionHost.errors[0];
     obs.push(o);
     lines.push(text(o)[0].trim());
     keys.push({ key, fn });
@@ -132,7 +132,8 @@ export async function replay(played, options = {}, { tripEvery = 4, from = 6, un
     if (fn) { const ctx = await context(session); globalThis.__play.next = () => fn(ctx); }
     const o = await session.step(key);
     if (o.phase === "command") globalThis.__play.next = null;
-    if (session.error) return `key ${i}: ${session.error.stack}`;
+    const error = session.error ?? session.extensionHost.errors[0];
+    if (error) return `key ${i}: ${error.stack}`;
     if (!same(o, played.obs[i])) {
       const a = text(o), b = text(played.obs[i]), row = a.findIndex((l, y) => l !== b[y]);
       return `key ${i} (${JSON.stringify(key)}), boundary ${boundaries}: row ${row} ${JSON.stringify(a[row])} / ${JSON.stringify(b[row])}; rng ${o.rng.length} / ${played.obs[i].rng.length}`;
