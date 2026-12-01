@@ -1,4 +1,4 @@
-/* NetHack 5.0	apply.c	$NHDT-Date: 1769342601 2026/01/25 04:03:21 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.475 $ */
+/* $NHDT-Header: NetHack 5.0 apply.c 2026/06/20_16:30:40 NetHack-5.0:1.486 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -333,7 +333,10 @@ function use_stethoscope(obj) { /* int */
     }
     if ((mtmp = m_at(rx, ry)) != null) {
         let mnm = x_monnam(mtmp, ARTICLE_A, 0,
-                                   SUPPRESS_IT | SUPPRESS_INVISIBLE, FALSE);
+                                   (SUPPRESS_IT | SUPPRESS_INVISIBLE
+                                    /* stethoscope reveals true form; seemimic
+                                       below will clear mtmp->mappearance */
+                                    | SUPPRESS_MAPPEARANCE), FALSE);
 
         /* gb.bhitpos needed by mstatusline() iff mtmp is a long worm */
         gb.bhitpos.x = rx, gb.bhitpos.y = ry;
@@ -3320,7 +3323,6 @@ export function use_pole(obj, autohit) { /* int */
             return ECMD_FAIL;
         }
 
-        check_caitiff(mtmp);
         gn.notonhead = +(gb.bhitpos.x != mtmp.mx || gb.bhitpos.y != mtmp.my);
 
         /* Snickersnee allows one free hit from a distance per turn */
@@ -3644,7 +3646,6 @@ function use_grapple(obj) { /* int */
             flags.confirm = FALSE;
             attack_checks(mtmp, uwep);
             flags.confirm = save_confirm;
-            check_caitiff(mtmp);
             thitmonst(mtmp, uwep);
             return ECMD_TIME;
         }
@@ -4022,6 +4023,12 @@ export function doapply() { /* int */
         return ECMD_TIME; /* evading your grasp costs a turn; just be
                              grateful that you don't drop it as well */
 
+    {
+        let used = ext_object_used(obj[0], _("apply")); /* extension hook object_used apply (API.md §3), js/ext/host.js; -1 for NetHack's own #apply, else the command's ECMD_ result */
+
+        if (used >= 0)
+            return used;
+    }
     if (obj[0].oclass == WAND_CLASS)
         return do_break_wand(obj[0]);
 
@@ -4371,6 +4378,7 @@ import {
     GETOBJ_NOFLAGS, GETOBJ_PROMPT, GETOBJ_SUGGEST, HAND, HEAD, HOMEMADE_TIN, INVIS_BEAM, KILLED_BY,
     LEG, MM_NOMSG, NOSE, NO_KILLER_PREFIX, NO_MINVENT, NO_MM_FLAGS, NO_TRAP_FLAGS, N_DIRS, RLOC_MSG,
     RLOC_NOMSG, RLOC_NONE, STOMACH, SUPPRESS_INVISIBLE, SUPPRESS_IT, TELEDS_ALLOW_DRAG,
+    SUPPRESS_MAPPEARANCE,
     TELEDS_NO_FLAGS, TOOKPLUNGE, UNENCUMBERED, WEAK, XKILL_NOMSG,
 } from "./hack.h.js";
 import {
@@ -4456,6 +4464,7 @@ import { abs, free, sprintf, strcpy, strlen } from "../rt/libc.js";
 import {
     init_list, init_string, stack_array, stack_struct, stack_var, static_array,
 } from "../rt/locals.js";
+import { ext_object_used } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, array_of, ptr_add, ptr_to, ref_of, ref_to, struct_assign } from "../rt/struct.js";
 import { arti_speak, retouch_object } from "./artifact.js";

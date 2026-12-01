@@ -1,4 +1,4 @@
-/* NetHack 5.0	mkroom.c	$NHDT-Date: 1613086701 2021/02/11 23:38:21 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.52 $ */
+/* $NHDT-Header: NetHack 5.0 mkroom.c 2026/06/20_22:26:43 NetHack-5.0:1.83 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2011. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -532,6 +532,8 @@ function mkswamp() { /* void */ /* Michiel Huisjes & Fred de Wilde */
     }
 }
 
+/* return center of room, or a random free location
+   if center is blocked */
 function shrine_pos(roomno) { /* coord * */
     let buf = static_struct("shrine_pos.buf", struct_nhcoord);
     let delta;
@@ -548,6 +550,14 @@ function shrine_pos(roomno) { /* coord * */
     buf.y = troom.ly + Math.trunc(delta / 2);
     if ((delta % 2) && rn2(2))
         buf.y++;
+
+    /* irregular room or the location is blocked */
+    if (roomno != (levl()[buf.x][buf.y].roomno)
+        || (levl()[buf.x][buf.y].typ != ROOM
+            && levl()[buf.x][buf.y].typ != ICE
+            && levl()[buf.x][buf.y].typ != CLOUD))
+        somexyspace(troom, buf);
+
     return buf;
 }
 
@@ -800,15 +810,33 @@ export function save_rooms(nhfp) { /* void */
 }
 
 function rest_room(nhfp, r) { /* void */
+    const $frame = stack_frame(); try {
     let i;
 
     Sfi_mkroom(nhfp, r, _("room-mkroom"));
 
     for (i = 0; i < r.nsubrooms; i++) {
-        r.sbrooms[i] = ptr_add(gs.subrooms, gn.nsubroom);
-        rest_room(nhfp, ptr_add(gs.subrooms, gn.nsubroom));
-        ptr_add(gs.subrooms, gn.nsubroom++).resident = null;
+        let tmproom = stack_struct(struct_mkroom);
+        let sidx;
+
+        /* Put each subroom back into the slot it was created in.
+           levl[][].roomno refers to a subroom by its slot, but
+           save_room() writes subrooms in parent-room order, and after
+           sort_rooms() that need not be the order they were made in;
+           restoring them into consecutive slots would leave the map
+           pointing at the wrong subrooms. */
+        rest_room(nhfp, tmproom);
+        sidx = tmproom.roomnoidx - (MAXNROFROOMS + 1);
+        if (sidx < 0 || sidx >= MAXNROFROOMS) {
+            impossible(_("rest_room: bad subroom index %d"), sidx);
+            sidx = gn.nsubroom;
+        }
+        struct_assign(ptr_add(gs.subrooms, sidx), tmproom);
+        ptr_add(gs.subrooms, sidx).resident = null;
+        r.sbrooms[i] = ptr_add(gs.subrooms, sidx);
+        gn.nsubroom++;
     }
+    } finally { stack_pop($frame); }
 }
 
 /*
@@ -1030,11 +1058,13 @@ import {
 import { In_endgame, Inhell } from "./dungeon.h.macros.js";
 import { wizard } from "./flag.h.macros.js";
 import { FALSE, TRUE } from "./global.h.js";
+import { MAXNROFROOMS } from "./global.h.js";
 import { MM_ASLEEP, MM_NOGRP, NO_MM_FLAGS } from "./hack.h.js";
 import { ROLL_FROM, max, min, rn1 } from "./hack.h.macros.js";
 import {
     ANTHOLE, ANY_SHOP, ANY_TYPE, BARRACKS, BEEHIVE, COCKNEST, COURT, FILL_NORMAL, FODDERSHOP,
     LEPREHALL, MORGUE, OROOM, ROOMOFFSET, SHOPBASE, SWAMP, TEMPLE, ZOO,
+    struct_mkroom,
 } from "./mkroom.h.js";
 import { G_GONE } from "./monflag.h.js";
 import {
@@ -1061,6 +1091,7 @@ import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { stack_struct, static_array, static_struct } from "../rt/locals.js";
 import { _ } from "../rt/strings.js";
 import { elt, ptr_add, ptr_diff, ref_of, struct } from "../rt/struct.js";
+import { struct_assign } from "../rt/struct.js";
 import { isok } from "./cmd.js";
 import { gn, gs, svd, svl, svm, svn, svr, u } from "./decl.js";
 import { def_oc_syms } from "./drawing.js";

@@ -14,7 +14,7 @@
  *   - main() hands the game loop over to nhjs_session_run() when it
  *     reaches moveloop(); from then on moveloop_core() is called from
  *     here, and nhjs_js_boundary() is called at the top of every
- *     iteration (and once before moveloop_preamble()).  These are the
+ *     iteration (and once before moveloop_start()).  These are the
  *     points from which a snapshot of the heap and filesystem can be
  *     resumed by simply calling nhjs_session_run() again.
  *
@@ -45,8 +45,7 @@
 
 extern int nhjs_unix_main(int, char **);
 extern void rng_log_init(void);
-extern void moveloop_preamble(boolean);
-extern void maybe_do_tutorial(void);
+extern void moveloop_start(boolean);
 extern void nhjs_install_data_files(void);
 
 char erase_char = '\177';
@@ -58,6 +57,8 @@ extern int nhjs_js_key(int index);
 extern void nhjs_js_capture(int anim, int seq, int anim_id, int cx, int cy,
                             const char *screen);
 extern void nhjs_js_boundary(int where);
+extern void nhjs_js_history(int what, int count);
+extern int nhjs_js_resume(int id, int *vars, int key);
 
 enum nhjs_phase {
     NHJS_NOT_STARTED = 0, /* nhjs_unix_main() has not been called */
@@ -188,7 +189,7 @@ nhjs_install_files(void)
 {
     static const char sysconf[] = "WIZARDS=*\n"
                                   "EXPLORERS=*\n"
-                                  "SHELLERS=*\n"
+                                  "GENERICUSERS=play player game games nethack nethacker ec2-user\n"
                                   "MAXPLAYERS=10\n";
 
     (void) mkdir("/save", 0777);
@@ -235,15 +236,21 @@ nhjs_session_run(void)
     }
     if (nhjs_phase == NHJS_ENTERED) {
         nhjs_js_boundary(0);
-        moveloop_preamble(nhjs_resuming);
-        if (!nhjs_resuming)
-            maybe_do_tutorial();
+        moveloop_start(nhjs_resuming);
         nhjs_phase = NHJS_LOOP;
     }
     for (;;)
         moveloop_core();
     /*NOTREACHED*/
     return 1;
+}
+
+/* the top of an iteration of loop `id`, whose state is in vars[]: 1 when the
+   host has moved the game on to a later iteration (js/phase2/loop-resume.js) */
+int
+nhjs_loop_top(int id, int *vars)
+{
+    return nhjs_js_resume(id, vars, nhjs_key_index);
 }
 
 int
@@ -262,6 +269,51 @@ const char *
 nhjs_rng_log_path(void)
 {
     return NHJS_RNG_LOG_PATH;
+}
+
+static int nhjs_extcmd_count; /* N of the last "#undo N" or "#redo N" */
+
+/* "undo N" or "redo N" (one space, then decimal digits worth at least 1;
+   the name in any case, as extcmds_match() finds it): cut the count off
+   buf, keeping it for nhjs_history_command() */
+void
+nhjs_cut_extcmd_count(char *buf)
+{
+    char *p = buf + 4;
+    long n = 0;
+
+    if ((strncmpi(buf, "undo ", 5) && strncmpi(buf, "redo ", 5)) || !p[1])
+        return;
+    while (*++p) {
+        if (*p < '0' || *p > '9')
+            return;
+        if (n < 1000000L) /* more than any history holds: no overflow */
+            n = n * 10 + (*p - '0');
+    }
+    if (n < 1)
+        return; /* "#undo 0" is an unknown command */
+    buf[4] = '\0';
+    nhjs_extcmd_count = (int) n;
+}
+
+/* #undo (what 1) or #redo (what 2): the JS host undoes or redoes N moves
+   once the game is back at the command prompt, N being the count cut off
+   by nhjs_cut_extcmd_count(), 1 for none, or 0 (nothing) with the undo
+   option off */
+void
+nhjs_history_command(int what)
+{
+    int n = nhjs_extcmd_count;
+
+    nhjs_extcmd_count = 0;
+    nhjs_js_history(what, !iflags.undo ? 0 : n ? n : 1);
+}
+
+/* the # prompt or the extmenu menu cancelled: no move */
+void
+nhjs_extcmd_cancelled(void)
+{
+    nhjs_js_history(0, 0);
 }
 
 /* tgetch(): the next input byte, verbatim */

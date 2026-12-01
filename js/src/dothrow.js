@@ -1,4 +1,4 @@
-/* NetHack 5.0	dothrow.c	$NHDT-Date: 1737343372 2025/01/19 19:22:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.300 $ */
+/* $NHDT-Header: NetHack 5.0 dothrow.c 2026/06/20_16:30:46 NetHack-5.0:1.321 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2013. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -871,7 +871,7 @@ export function hurtle_step(arg, x, y) { /* boolean */
        has a first-time entry message, or leaving shop with unpaid goods */
     check_special_room(FALSE);
 
-    if (is_pool(x, y) && !u.uinwater) {
+    if (is_pool(x, y) && !u.uinwater && !ext_floats(x, y)) { /* floatState (API.md §2, export const definition), js/ext/host.js: 1 on the level's floating support */
         if (is_waterwall(x, y) || !(Levitation() || Flying() || Wwalking())) {
             /* couldn't move while hurtling; allow movement now so that
                drown() will give a chance to crawl out of pool and survive */
@@ -1379,7 +1379,8 @@ export function throwing_weapon(obj) { /* boolean */
                       || obj.otyp == WAR_HAMMER || obj.otyp == AKLYS ? 1 : 0);
 }
 
-/* the currently thrown object is returning to you (not for boomerangs) */
+/* the currently thrown object is returning to you (not for boomerangs
+   or tethered weapons) */
 function sho_obj_return_to_u(obj) { /* void */
     /* might already be our location (bounced off a wall) */
     if ((u.dx || u.dy) && (gb.bhitpos.x != u.ux || gb.bhitpos.y != u.uy)) {
@@ -1454,7 +1455,8 @@ export function throwit(
     let crossbowing,
             impaired = (Confusion() || Stunned() || Blind()
                         || Hallucination() || Fumbling() ? 1 : 0),
-            tethered_weapon = (arw && arw.tethered && (wep_mask & W_WEP) != 0 ? 1 : 0);
+            tethered_weapon = (arw && arw.tethered && (wep_mask & W_WEP) != 0 ? 1 : 0),
+            tether_released_msg = FALSE;
 
     gn.notonhead = FALSE; /* reset potentially stale value */
     if ((obj[0].cursed || obj[0].greased) && (u.dx || u.dy) && !rn2(7)) {
@@ -1618,8 +1620,14 @@ export function throwit(
             /* bhit display cleanup was left with this caller
                for tethered_weapon, but clean it up now since
                we're about to return */
-            if (tethered_weapon)
+            if (tethered_weapon) {
+                if (!tether_released_msg) {
+                    pline(_("The tether comes off your %s."),
+                           body_part(ARM));
+                    tether_released_msg = TRUE;
+                }
                 tmp_at(DISP_END, 0);
+            }
             throwit_return(FALSE);
             return;
         }
@@ -1632,8 +1640,14 @@ export function throwit(
 
     if (!gt.thrownobj) {
         /* missile has already been handled */
-        if (tethered_weapon)
+        if (tethered_weapon) {
+            if (!tether_released_msg) {
+                pline(_("The tether comes off your %s."),
+                       body_part(ARM));
+                tether_released_msg = TRUE;
+            }
             tmp_at(DISP_END, 0);
+        }
     } else if (u.uswallow && !iflags.returning_missile) {
         swallowit(obj[0]);
         return;
@@ -1662,46 +1676,88 @@ export function throwit(
                 } else {
                     let dmg = stack_var(int, rn2(2));
 
+                    if (tethered_weapon) {
+                        /* It's tethered, so it usually returns to your
+                         * inventory, despite impairment */
+                        obj[0] = addinv_before(obj[0], oldslot);
+                        encumber_msg();
+                        /* addinv autoquivers an aklys if quiver is empty;
+                          if obj is quivered, remove it before wielding */
+                        if (obj[0].owornmask & W_QUIVER)
+                           setuqwep(null);
+                        if (cansee(gb.bhitpos.x, gb.bhitpos.y))
+                           newsym(gb.bhitpos.x, gb.bhitpos.y);
+                    }
                     if (!dmg[0]) {
-                        pline(Blind() ? _("%s lands %s your %s.")
-                                    : _("%s back to you, landing %s your %s."),
-                              Blind() ? Something() : Tobjnam(obj[0], _("return")),
-                              Levitation() ? _("beneath") : _("at"),
-                              makeplural(body_part(FOOT)));
+                        if (tethered_weapon) {
+                            /* Blind mods unnecessary; you know what you threw,
+                             * and it is tethered to your arm */
+                            pline(_("Your tethered %s snaps back but the tether slips from your %s."),
+                                  simpleonames(obj[0]), body_part(ARM));
+                            tether_released_msg = TRUE;
+                        } else {
+                            pline(Blind()
+                                      ? _("%s lands %s your %s.")
+                                      : _("%s back to you, landing %s your %s."),
+                                  Blind() ? Something() : Tobjnam(obj[0], _("return")),
+                                  Levitation() ? _("beneath") : _("at"),
+                                  makeplural(body_part(FOOT)));
+                        }
                     } else {
                         dmg[0] += rnd(3);
-                        pline(Blind() ? _("%s your %s!")
+                        if (tethered_weapon) {
+                            Your(_("tethered %s returns and hits your %s!"),
+                                 simpleonames(obj[0]), body_part(ARM));
+                        } else {
+                            pline(
+                                Blind()
+                                    ? _("%s your %s!")
                                     : _("%s back toward you, hitting your %s!"),
-                              Tobjnam(obj[0], Blind() ? _("hit") : _("fly")),
-                              body_part(ARM));
+                                Tobjnam(obj[0], Blind() ? _("hit") : _("fly")),
+                                body_part(ARM));
+                        }
                         if (obj[0].oartifact)
                             artifact_hit(null,
                                                 gy.youmonst, obj[0], dmg, 0);
                         losehp(Maybe_Half_Phys(dmg[0]), killer_xname(obj[0]),
                                KILLED_BY);
                     }
-
-                    if (u.uswallow) {
-                        swallowit(obj[0]);
-                        return;
+                    if (!tethered_weapon) {
+                        if (u.uswallow) {
+                            swallowit(obj[0]);
+                            return;
+                        }
+                        if (!ship_object(obj[0], u.ux, u.uy, FALSE))
+                            dropy(obj[0]);
+                    } else {
+                        if (!tether_released_msg) {
+                            pline_The(_("%s tether comes off your %s."),
+                                  s_suffix(simpleonames(obj[0])), body_part(ARM));
+                            tether_released_msg = TRUE;
+                        }
                     }
-                    if (!ship_object(obj[0], u.ux, u.uy, FALSE))
-                        dropy(obj[0]);
                 }
                 throwit_return(TRUE);
                 return;
             } else {
-                if (tethered_weapon)
+                if (tethered_weapon) {
+                   if (!tether_released_msg) {
+                       pline(_("The tether comes off your %s."),
+                              body_part(ARM));
+                       tether_released_msg = TRUE;
+                    }
                     tmp_at(DISP_END, 0);
-                /* when this location is stepped on, the weapon will be
-                   auto-picked up due to 'obj->how_lost' of LOST_THROWN;
-                   addinv() prevents thrown Mjollnir from being placed
-                   into the quiver slot, but an aklys will end up there if
-                   that slot is empty at the time; since hero will need to
-                   explicitly rewield the weapon to get throw-and-return
-                   capability back anyway, quivered or not shouldn't matter */
-                pline(_("%s to return!"), Tobjnam(obj[0], _("fail")));
-
+                    /* when this location is stepped on, the weapon will be
+                       auto-picked up due to 'obj->how_lost' of LOST_THROWN;
+                       addinv() prevents thrown Mjollnir from being placed
+                       into the quiver slot, but an aklys will end up there if
+                       that slot is empty at the time; since hero will need to
+                       explicitly rewield the weapon to get throw-and-return
+                       capability back anyway, quivered or not shouldn't
+                       matter */
+                } else {
+                    pline(_("%s to return!"), Tobjnam(obj[0], _("fail")));
+                }
                 if (u.uswallow) {
                     swallowit(obj[0]);
                     return;
@@ -2075,6 +2131,8 @@ export function thitmonst(
 
     dieroll = rnd(20);
 
+    check_caitiff(mon);
+
     if (obj.oclass == WEAPON_CLASS || is_weptool(obj)
         || obj.oclass == GEM_CLASS) {
         if (hmode == HMON_KICKED) {
@@ -2120,6 +2178,9 @@ export function thitmonst(
                     chopper = is_axe(obj);
 
             /* attack hits mon */
+            if (hmode == HMON_APPLIED /* extension hook attack_monster (API.md §3), js/ext/host.js; 0: a module monster evades the applied polearm's hit (a polearm and a thrown potion ask no hero_attack_monster) */
+                && !ext_attack_monster(mon, _("projectile"), FALSE))
+                return 0;
             if (hmode == HMON_APPLIED) { /* ranged hit with wielded polearm */
                 /* hmon()'s caller is expected to do this; however, hmon()
                    delivers the "hit with wielded weapon for first time"
@@ -2181,6 +2242,8 @@ export function thitmonst(
         return 1; /* hmon used it up */
     } else if (obj.oclass == POTION_CLASS
                && (guaranteed_hit || ACURR(A_DEX) > rnd(25))) {
+        if (!ext_attack_monster(mon, _("projectile"), FALSE)) /* extension hook attack_monster (API.md §3), js/ext/host.js; 0: a module monster evades the thrown potion (no potionhit()) */
+            return 0;
         potionhit(mon, obj, POTHIT_HERO_THROW);
         return 1;
     } else if (befriend_with_obj(mon.data, obj)
@@ -2737,6 +2800,7 @@ import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { and64, and64u, or64 } from "../rt/int64.js";
 import { assert, sprintf, strcat, strchr, strcpy } from "../rt/libc.js";
 import { init_string, stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
+import { ext_attack_monster, ext_floats } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, ptr_to, ref_to, sizeof_member, struct_assign, view_of } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";
@@ -2778,6 +2842,7 @@ import { objects } from "./objects.js";
 import {
     An, Doname2, The, Tobjnam, an, armor_simple_name, corpse_xname, helm_simple_name, killer_xname,
     makeplural, mshot_xname, otense, singular, the, thesimpleoname, vtense, xname,
+    simpleonames,
 } from "./objnam.js";
 import { encumber_msg } from "./pickup.js";
 import {
@@ -2801,6 +2866,7 @@ import {
     dotrap, drown, erode_obj, instapetrify, minstapetrify, mintrap, t_at, trapname,
 } from "./trap.js";
 import { hmon, passive_obj } from "./uhitm.js";
+import { check_caitiff } from "./uhitm.js";
 import { vision_recalc } from "./vision.js";
 import {
     autoreturn_weapon, dmgval, dry_a_towel, hitval, skill_name, weapon_descr, weapon_hit_bonus,

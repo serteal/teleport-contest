@@ -26,15 +26,27 @@ const records = new Map();
 /** `void`, for `void *` (a plain address, like `char *`). */
 export const void_t = { kind: "void", size: 1, align: 1 };
 
+// descriptor caches, keyed by struct name, or weakly by descriptor (a fnptr() descriptor
+// may be made per call: a strong map would keep every one)
+const ptrs = [new Map(), new WeakMap()];
+const cacheFor = (c, k) => c[typeof k === "string" ? 0 : 1];
+
 /** Pointer to T (T: a type descriptor or a struct name). */
-export function ptr(to) { return { kind: "ptr", to, size: 4, align: 4 }; }
+export function ptr(to) {
+  // one descriptor per pointee (emitted code calls ptr(char) on every call of some functions)
+  const m = cacheFor(ptrs, to);
+  let p = m.get(to);
+  if (!p) m.set(to, (p = { kind: "ptr", to, size: 4, align: 4 }));
+  return p;
+}
 
 /** Array of n T (n: a load-time expression from the header, e.g. PL_NSIZ). */
 export function array(of, n) {
   // one descriptor per (element type, extent): emitted code builds `array_of(char, BUFSZ)` on
   // every call of a function with a local array
-  let m = arrays.get(of);
-  if (!m) arrays.set(of, (m = new Map()));
+  const c = cacheFor(arrays, of);
+  let m = c.get(of);
+  if (!m) c.set(of, (m = new Map()));
   let d = m.get(n);
   if (!d) m.set(n, (d = new ArrayType(of, n)));
   return d;
@@ -52,7 +64,7 @@ class ArrayType {
   }
   get align() { const s = this._align; return s >= 0 ? s : (this._align = resolve(this.of).align); }
 }
-const arrays = new Map();
+const arrays = [new Map(), new WeakMap()];
 
 /** Bit-field of an integer type: `unsigned mpeaceful : 1` is bits(unsigned, 1). */
 export function bits(of, width) { return { kind: "bits", of, width }; }
@@ -131,10 +143,16 @@ export function view(cls, a) {
   if (a === 0) return null;
   let pages = cls.pages;
   if (pages === null) { layout(cls); pages = cls.pages; }
-  const pg = a >>> 16;
+  // views are cached per 4 KiB page of addresses, in a page table grown as needed: a struct
+  // type holds memory only for the pages it is viewed in
+  const pg = a >>> 12;
   let page = pages[pg];
-  if (page === undefined) { page = pages[pg] = new Array(65536 >>> cls.shift).fill(undefined); cls.pagesUsed = true; }
-  const i = (a & 65535) >>> cls.shift;
+  if (page === undefined) {
+    while (pages.length <= pg) pages.push(undefined);
+    page = pages[pg] = new Array(4096 >>> cls.shift).fill(undefined);
+    cls.pagesUsed = true;
+  }
+  const i = (a & 4095) >>> cls.shift;
   let v = page[i];
   if (v === undefined) { v = new cls(a); page[i] = v; }
   return v;
@@ -208,7 +226,7 @@ function layout(cls) {
   cls.offsets = offsets;
   cls.info = info;
   cls.shift = Math.min(3, Math.log2(maxAlign) | 0);
-  cls.pages = new Array(65536).fill(undefined);
+  cls.pages = [];
   cls.members = 0;
   for (const [name, f] of Object.entries(info)) defineField(cls, name, f);
 }

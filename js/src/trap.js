@@ -1,4 +1,4 @@
-/* NetHack 5.0	trap.c	$NHDT-Date: 1741926700 2025/03/13 20:31:40 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.621 $ */
+/* $NHDT-Header: NetHack 5.0 trap.c 2026/11/02_21:05:17 NetHack-5.0:1.653 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2013. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -1031,6 +1031,9 @@ export function m_harmless_trap(mtmp, ttmp) { /* boolean */
     case LANDMINE:
         break;
     case ROLLING_BOULDER_TRAP:
+        /* the Sokoban rolling boulder traps are not dangerous */
+        if (In_sokoban(u.uz))
+            return TRUE;
         break;
     case SLP_GAS_TRAP:
         if (resists_sleep(mtmp) || defended(mtmp, AD_SLEE))
@@ -2189,7 +2192,15 @@ function trapeffect_magic_trap(
                 u.uenpeak = u.uenmax;
             return Trap_Effect_Finished;
         } else {
+            let tx = trap.tx, ty = trap.ty;
+
             domagictrap();
+            /* domagictrap() can free the trap: the fire fate melts ice
+               underfoot (dofiretrap() -> melt_ice() ->
+               trap_ice_effects() -> deltrap()), and the plunge into the
+               water can move the hero; refetch it so steedintrap() never
+               reads freed memory or another square's trap */
+            trap = u_at(tx, ty) ? t_at(tx, ty) : null;
         }
         steedintrap(trap, null);
     } else {
@@ -2419,8 +2430,8 @@ function trapeffect_landmine(
         let forcetrap = +((trflags & FORCETRAP) != 0
                              || (trflags & FAILEDUNTRAP) != 0);
         let forcebungle = +((trflags & FORCEBUNGLE) != 0);
-        let steed_mid = 0;
-        let saddle = null;
+        let steed_mid = 0, saddle_oid = 0;
+        let saddle;
 
         if ((Levitation() || Flying()) && !forcetrap) {
             if (!already_seen && rn2(3))
@@ -2454,7 +2465,10 @@ function trapeffect_landmine(
             recursive_mine[0] = TRUE;
             steedintrap(trap, null);
             recursive_mine[0] = FALSE;
-            saddle = sobj_at(SADDLE, u.ux, u.uy);
+            /* the blast below can throw the saddle into lava, where it
+               burns up, so remember it by o_id rather than by pointer */
+            if ((saddle = sobj_at(SADDLE, u.ux, u.uy)) != null)
+                saddle_oid = saddle.o_id;
             set_wounded_legs(LEFT_SIDE, rn1(35, 41));
             set_wounded_legs(RIGHT_SIDE, rn1(35, 41));
             exercise(A_DEX, FALSE);
@@ -2465,7 +2479,8 @@ function trapeffect_landmine(
         trap.madeby_u = FALSE;
         losehp(Maybe_Half_Phys(damage), _("land mine"), KILLED_BY_AN);
         blow_up_landmine(trap);
-        if (steed_mid && saddle && !u.usteed)
+        if (steed_mid && saddle_oid && !u.usteed
+            && (saddle = o_on(saddle_oid, fobj())) != null)
             keep_saddle_with_steedcorpse(steed_mid, fobj(), saddle);
         newsym(u.ux, u.uy); /* update trap symbol */
         /* fall recursively into the pit... */
@@ -5601,7 +5616,7 @@ function disarm_box(box, force, confused) { /* void */
         exercise(A_DEX, TRUE);
     } else {
         pline(_("That %s was not trapped."), xname(box));
-        box.tknown = 0;
+        box.tknown = 1; /* known not trapped */
     }
 }
 
@@ -5610,9 +5625,14 @@ function untrap_box(
     box,
     force,
     confused) { /* void */
+    if (box.tknown && !box.otrapped) {
+        You(_("know %s is not trapped."), the(xname(box)));
+        return;
+    }
+
     if ((box.otrapped
          && (force || (!confused && rn2(MAXULEV + 1 - u.ulevel) < 10)))
-        || box.tknown
+        || (box.tknown && box.otrapped)
         || (!force && confused && !rn2(3))) {
         if (!(box.tknown && box.dknown))
             You(_("find a trap on %s!"), the(xname(box)));
@@ -5682,7 +5702,7 @@ export function untrap(
 
     if (here) /* are there are one or more containers here? */
         for (otmp = svl.level.objects[x][y]; otmp; otmp = otmp.v.v_nexthere)
-            if (Is_box(otmp)) {
+            if (Is_box(otmp) && !(otmp.tknown && !otmp.otrapped)) {
                 if (++boxcnt > 1)
                     break;
             }
@@ -5783,7 +5803,9 @@ export function untrap(
             for (otmp = svl.level.objects[x][y]; otmp; otmp = otmp.v.v_nexthere) {
                 if (!Is_box(otmp))
                     continue;
-                if (otmp.tknown && otmp.dknown)
+                if (otmp.tknown && !otmp.otrapped)
+                    continue;
+                if (otmp.tknown && otmp.otrapped && otmp.dknown)
                     safe_qbuf(qbuf, _("Disarm this "), 0,
                                      otmp, xname, ansimpleoname, _("a box"));
                 else
@@ -5794,7 +5816,7 @@ export function untrap(
                     case ord('q'):
                         return 0;
                     case ord('y'):
-                        if (otmp.tknown && otmp.dknown)
+                        if (otmp.tknown && otmp.otrapped && otmp.dknown)
                             disarm_box(otmp, force, confused);
                         else
                             untrap_box(otmp, force, confused);
@@ -6074,7 +6096,7 @@ export function chest_trap(
     disarm) { /* boolean */
     const $frame = stack_frame(); try {
     let otmp = obj, otmp2;
-    let buf = stack_array(char, 80);
+    let buf = stack_array(char, BUFSZ);
     let msg;
     let cc = stack_struct(struct_nhcoord);
 
@@ -6139,7 +6161,7 @@ export function chest_trap(
                        && chars[in_rooms(ox, oy, SHOPBASE)] == chars[u.ushops] ? 1 : 0);
 
             pline(_("%s!"), Tobjnam(obj, _("explode")));
-            sprintf(buf, _("exploding %s"), xname(obj));
+            Snprintf(buf, sizeof(array_of(char, BUFSZ)), _("exploding %s"), xname(obj));
 
             if (costly)
                 loss += stolen_value(obj, ox, oy, shkp.mpeaceful,
@@ -6519,9 +6541,11 @@ const lava_killer = init_string(static_array("lava_killer", char, sizeof_string(
    then life-saved (with teleport to safe spot), False for other survival;
    no return at all if hero dies and isn't life-saved */
 export function lava_effects() { /* boolean */
+    const $frame = stack_frame(); try {
     var obj, obj2, nextobj;
     var usurvive, boil_away;
-    var protect_oid = 0;
+    var protect_oid = stack_array(unsigned, 4); /* items a caller still expects to hold */
+    var nprotect = 0;
     var burncount = 0, burnmesgcount = 0;
     var dmg = d(6, 6); /* only applicable for water walking */
 
@@ -6549,19 +6573,22 @@ export function lava_effects() { /* boolean */
         for (obj = gi.invent; obj; obj = nextobj) {
             nextobj = obj.nobj;
             if (obj.in_use) { /* remove_worn_item() sets in_use */
-                /* one item can be protected from burning up [accommodates
+                /* an item in use is protected from burning up [accommodates
                    steal(AMULET_OF_FLYING) -> remove_worn_item() -> fall
                    into lava (which happens before item is transferred
-                   from invent to thief->minvent)]; item will still be in
-                   inventory when we return to caller or save bones (or
-                   perform hangup save if that occurs) */
-                if (!protect_oid) {
-                    protect_oid = obj.o_id;
+                   from invent to thief->minvent)]; several can be in use
+                   at once - the scroll being read and the boots it
+                   destroys - and each caller expects to retain access to
+                   its own; item will still be in inventory when we return
+                   to caller or save bones (or perform hangup save if that
+                   occurs) */
+                if (nprotect < SIZE(protect_oid)) {
+                    protect_oid[nprotect++] = obj.o_id;
                     obj.in_use = 0;
                 } else {
                     impossible(
-                     _("lava_effects: '%s' (#%u) is already in use; so is #%u."),
-                               simpleonames(obj), obj.o_id, protect_oid);
+                       _("lava_effects: '%s' (#%u) is in use; so are %d others."),
+                               simpleonames(obj), obj.o_id, nprotect);
                 }
                 continue;
             }
@@ -6588,7 +6615,7 @@ export function lava_effects() { /* boolean */
         ++burnmesgcount;
         iflags.in_lava_effects++; /* (see above) */
         Boots_off();
-        if (obj.o_id != protect_oid)
+        if (!is_in_usignarr(obj.o_id, protect_oid, nprotect))
             useup(obj);
         iflags.in_lava_effects--;
         ++burncount;
@@ -6617,14 +6644,19 @@ export function lava_effects() { /* boolean */
 
         for (obj = gi.invent; obj; obj = obj2) {
             obj2 = obj.nobj;
-            if (obj.o_id == protect_oid) {
+            if (is_in_usignarr(obj.o_id, protect_oid, nprotect)) {
                 /* skip protected item; caller expects to retain access */
-                obj.in_use = 1; /* was cleared when setting protect_oid */
+                obj.in_use = 1; /* was cleared when recording protect_oid */
             } else if (obj.otyp == SPE_BOOK_OF_THE_DEAD) {
                 if (usurvive && !Blind())
                     pline(_("%s glows a strange %s, but remains intact."),
                           The(xname(obj)), hcolor(_("dark red")));
             } else if (obj.in_use) {
+                /* taking off burning gloves while wielding a cockatrice
+                   corpse turns the hero to stone, and life-saving then
+                   uses up the amulet, which might be obj2 */
+                var nextoid = obj2 ? obj2.o_id : 0;
+
                 if (obj.owornmask) {
                     if (usurvive) {
                         pline(_("%s into flame!"), Yobjnam2(obj, _("burst")));
@@ -6634,6 +6666,9 @@ export function lava_effects() { /* boolean */
                 }
                 useupall(obj);
                 ++burncount;
+                /* if so, start over; whatever was already burned is gone */
+                if (nextoid && !o_on(nextoid, gi.invent))
+                    obj2 = gi.invent;
             }
         }
         if (usurvive && burncount > burnmesgcount)
@@ -6709,6 +6744,7 @@ export function lava_effects() { /* boolean */
      destroy_items(gy.youmonst, AD_FIRE, dmg);
     ignite_items(gi.invent);
     return FALSE;
+    } finally { stack_pop($frame); }
 }
 
 /* called each turn when trapped in lava */
@@ -6807,8 +6843,9 @@ function maybe_finish_sokoban() { /* void */
             /* log the completion event regardless of whether or not
                any normal in-game feedback has just been given */
             livelog_printf(LL_MINORAC | LL_DUMP,
-                           _("completed %d%s Sokoban level"),
-                           sokonum, ordin(sokonum));
+                           _("completed %d%s %s level"),
+                           sokonum, ordin(sokonum), /* Replacing Sokoban (API.md §2): ext_branch_noun, js/ext/host.js, else 0 */
+                           ext_branch_noun() ? ext_branch_noun() : _("Sokoban"));
         }
     }
 }
@@ -7067,6 +7104,7 @@ import {
     init_list, init_string, stack_array, stack_struct, stack_var, static_array, static_struct,
     static_var,
 } from "../rt/locals.js";
+import { ext_branch_noun } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, array_of, elt, ptr_to, ref_of, struct_assign } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";
@@ -7119,9 +7157,11 @@ import {
 } from "./hack.js";
 import {
     copynchars, distmin, eos, lcase, ordin, s_suffix, sgn, strncmpi, strsubst, upstart,
+    is_in_usignarr,
 } from "./hacklib.js";
 import {
     carrying, consume_obj_charge, currency, delobj, getobj, nxtobj, prinv, sobj_at, stackobj,
+    o_on,
     update_inventory, useup, useupall,
 } from "./invent.js";
 import { stumble_on_door_mimic } from "./lock.js";

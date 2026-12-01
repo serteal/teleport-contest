@@ -1,4 +1,4 @@
-/* NetHack 5.0	objects.c	$NHDT-Date: 1596498192 2020/08/03 23:43:12 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.66 $ */
+/* $NHDT-Header: NetHack 5.0 objects.c 2026/06/20_22:26:43 NetHack-5.0:1.78 $ */
 /* Copyright (c) Mike Threepoint, 1989.                           */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -16,12 +16,25 @@ const obj_init = static_array("obj_init", struct_objclass, NUM_OBJECTS + 1, [
 
  /* in hack.h but we're using config.h */
 
-export const obj_descr = static_array("obj_descr", struct_objdescr, SIZE(obj_descr_init));
-export const objects = static_array("objects", struct_objclass, SIZE(obj_init));
+export const obj_descr = static_array("obj_descr", struct_objdescr, SIZE(obj_descr_init) + EXT_MAX_OBJECTS);
+export const objects = static_array("objects", struct_objclass, SIZE(obj_init) + EXT_MAX_OBJECTS);
+export const ext_like_otyp = static_array("ext_like_otyp", short, EXT_MAX_OBJECTS); /* each one's `like` type */
+global_scalar("ext_num_objects", int); /* how many there are */
+
+/* the type an object type is like (drawn as: display.h glyph_otyp) */
+export function ext_otyp_like(otyp) { /* int */
+    return otyp >= NUM_OBJECTS ? ext_like_otyp[otyp - NUM_OBJECTS] : otyp;
+}
+
+/* a module object type like a large box or a chest (Is_box, Is_container) */
+export function ext_is_box(otyp) { /* boolean */
+    return +(otyp >= NUM_OBJECTS && (ext_otyp_like(otyp) == LARGE_BOX
+                                   || ext_otyp_like(otyp) == CHEST));
+}
 
 export function objects_globals_init() { /* void */
-    memcpy(addr_of(obj_descr[0]), addr_of(obj_descr_init[0]), sizeof(array_of(struct_objdescr, SIZE(obj_descr_init))));
-    memcpy(addr_of(objects[0]), addr_of(obj_init[0]), sizeof(array_of(struct_objclass, SIZE(obj_init))));
+    memcpy(addr_of(obj_descr[0]), addr_of(obj_descr_init[0]), sizeof(array_of(struct_objdescr, SIZE(obj_descr_init) + EXT_MAX_OBJECTS)));
+    memcpy(addr_of(objects[0]), addr_of(obj_init[0]), sizeof(array_of(struct_objclass, SIZE(obj_init) + EXT_MAX_OBJECTS)));
 }
 
 /*objects.c*/
@@ -37,6 +50,7 @@ import {
     ILLOBJ_CLASS, POTION_CLASS, RING_CLASS, ROCK_CLASS, SCROLL_CLASS, SPBOOK_CLASS, TOOL_CLASS,
     VENOM_CLASS, WAND_CLASS, WEAPON_CLASS,
 } from "./defsym.h.js";
+import { EXT_MAX_OBJECTS } from "./global.h.js";
 import {
     ARM_BOOTS, ARM_CLOAK, ARM_GLOVES, ARM_HELM, ARM_SHIELD, ARM_SHIRT, ARM_SUIT, BONE, CLOTH,
     COPPER, DRAGON_HIDE, FLESH, GEMSTONE, GLASS, GOLD, IMMEDIATE, IRON, LEATHER, LIQUID, METAL,
@@ -44,6 +58,7 @@ import {
     WHACK, WOOD, struct_objclass, struct_objdescr,
 } from "./objclass.h.js";
 import { NUM_OBJECTS } from "./objects.h.js";
+import { CHEST, LARGE_BOX } from "./objects.h.js";
 import { HARDGEM, NoDes } from "./objects.h.macros.js";
 import {
     ACID_RES, ADORNED, AGGRAVATE_MONSTER, ANTIMAGIC, BLINDED, CLAIRVOYANT, COLD_RES, CONFLICT,
@@ -62,6 +77,8 @@ import {
 } from "./skills.h.js";
 import { SIZE } from "../rt/cmacros.js";
 import { sizeof } from "../rt/ctypes.js";
+import { int, short } from "../rt/ctypes.js";
+import { global_scalar } from "../rt/globals.js";
 import { memcpy } from "../rt/libc.js";
 import { static_array } from "../rt/locals.js";
 import { _ } from "../rt/strings.js";

@@ -1,4 +1,5 @@
 /* CC0 (Public domain) - see http://creativecommons.org/publicdomain/zero/1.0/ for details */
+/* $NHDT-Header: NetHack 5.0 isaac64.h 2024/09/06_20:08:07 NetHack-5.0:1.3 $ */
 
 export const ISAAC64_SZ_LOG = (8);
 export const ISAAC64_SZ = (1<<ISAAC64_SZ_LOG);

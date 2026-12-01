@@ -1,5 +1,6 @@
-/* NetHack 5.0	insight.c	$NHDT-Date: 1777004419 2026/04/23 20:20:19 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.134 $ */
+/* $NHDT-Header: NetHack 5.0 insight.c 2026/06/20_22:26:43 NetHack-5.0:1.141 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
+/* Copyright (c) Michael Allison, 2024.                           */
 /* NetHack may be freely redistributed.  See license for details. */
 
 /*
@@ -1987,7 +1988,7 @@ export function doconduct() { /* int */
 export function show_conduct(final) { /* void */
     const $frame = stack_frame(); try {
     let buf = stack_array(char, BUFSZ), bufN = stack_array(char, 40);
-    let ngenocided;
+    let ngenocided, i;
 
     /* Create the conduct window */
     ge.en_win = create_nhwindow()(NHW_MENU);
@@ -2118,11 +2119,24 @@ export function show_conduct(final) { /* void */
             presentverb = _("have not violated");
             pastverb = _("did not violate");
             strcpy(buf, _(" any of the special Sokoban rules"));
+            if (ext_rules_name()) /* definition.rulesName (API.md §2), js/ext/host.js: the name, else 0 */
+                sprintf(buf, _(" any %s rules"), ext_rules_name());
         } else {
             strcpy(buf, _(" the special Sokoban rules "));
+            if (ext_rules_name())
+                sprintf(buf, _(" the %s rules "), ext_rules_name());
             strcat(buf, N_times(u.uconduct.sokocheat, bufN));
         }
         enlght_line((You_), (final ? (pastverb) : (presentverb)), (buf), _(("")));
+        for (i = 0; ext_conduct(i); i++) /* definition.conducts (API.md §2), js/ext/host.js: the i-th conduct still kept, 0 after the last */
+            enlght_line((You_), (final ? (were) : (have_been)), (ext_conduct(i)), _(("")));
+    }
+
+    /* the undo conduct (UNDO.md, "Undo conduct"), raised by the JS host
+       (js/phase2/session.js keyRead()) */
+    if (u.uconduct.reserved1) {
+        sprintf(buf, _(" undo %s"), N_times(u.uconduct.reserved1, bufN));
+        enlght_line((You_), (final ? _(("used")) : _(("have used"))), (buf), _(("")));
     }
 
     show_achievements(final);
@@ -2210,10 +2224,13 @@ function show_achievements(
             enlght_line((You_), (final ? (_("")) : (have)), _(("read from a Discworld novel")), _(("")));
             break;
         case ACH_SOKO:
-            enlght_line((You_), (final ? (_("")) : (have)), _(("entered Sokoban")), _(("")));
+            /* Replacing Sokoban (API.md §2), js/ext/host.js: the branch's displayName (The lowered), else 0 */
+            sprintf(buf, _("entered %s"), ext_branch_name() ? ext_branch_name() : _("Sokoban"));
+            enlght_line((You_), (final ? (_("")) : (have)), (buf), _(("")));
             break;
         case ACH_SOKO_PRIZE: /* hard to reach guaranteed bag or amulet */
-            enlght_line((You_), (final ? (_("")) : (have)), _(("completed Sokoban")), _(("")));
+            sprintf(buf, _("completed %s"), ext_branch_name() ? ext_branch_name() : _("Sokoban"));
+            enlght_line((You_), (final ? (_("")) : (have)), (buf), _(("")));
             break;
         case ACH_MINE_PRIZE: /* hidden guaranteed luckstone */
             enlght_line((You_), (final ? (_("")) : (have)), _(("completed the Gnomish Mines")), _(("")));
@@ -2346,6 +2363,12 @@ export function record_achievement(achidx) { /* void */
                        rank_of(rank_to_xlev(absidx - (ACH_RNK1 - 1)),
                                Role_switch(), (achidx < 0) ? TRUE : FALSE),
                        u.ulevel);
+    } else if (achidx == ACH_SOKO && ext_branch_name()) { /* Replacing Sokoban (API.md §2): ext_branch_name, js/ext/host.js */
+        livelog_printf(achieve_msg[achidx].llflag, _("entered %s"), ext_branch_name());
+    } else if (achidx == ACH_SOKO_PRIZE && ext_branch_name()) {
+        livelog_printf(achieve_msg[achidx].llflag, _("acquired the %s of %s"),
+                       OBJ_NAME(objects[svc.context.achieveo.soko_prize_otyp]),
+                       ext_branch_name());
     } else if (achidx == ACH_SOKO_PRIZE
                || achidx == ACH_MINE_PRIZE) {
         /* need to supply extra information for these two */
@@ -3017,6 +3040,7 @@ export function doborn() { /* int */
 
     putstr()(datawin, 0, _(""));
     sprintf(buf, fmt, ndied, nborn, ord(' '), _(""));
+    putstr()(datawin, 0, buf);
 
     display_nhwindow()(datawin, FALSE);
     destroy_nhwindow()(datawin);
@@ -3437,6 +3461,7 @@ import {
     abs, assert, free, memset, sprintf, strcat, strchr, strcmp, strcpy, strlen, strncmp,
 } from "../rt/libc.js";
 import { init_string, stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
+import { ext_branch_name, ext_conduct, ext_rules_name } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, array_of, ptr_add, ptr_to, ref_to, struct, struct_assign } from "../rt/struct.js";
 import { timet_delta } from "./allmain.js";

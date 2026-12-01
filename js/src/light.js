@@ -1,4 +1,4 @@
-/* NetHack 5.0	light.c	$NHDT-Date: 1773375430 2026/03/12 20:17:10 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.82 $ */
+/* $NHDT-Header: NetHack 5.0 light.c 2026/06/20_22:26:43 NetHack-5.0:1.90 $ */
 /* Copyright (c) Dean Luick, 1994                                       */
 /* NetHack may be freely redistributed.  See license for details.       */
 
@@ -319,7 +319,7 @@ export function transient_light_cleanup() { /* void */
        so need to be replaced by "remembered, unseen monster" glyph */
     mtempcount = 0;
     for (mon = fmon(); mon; mon = mon.nmon) {
-        if (DEADMONSTER(mon))
+        if (DEADMONSTER(mon) || PARKEDMONSTER(mon))
             continue;
         if (mon.mtemplit) {
             mon.mtemplit = 0;
@@ -919,6 +919,7 @@ import {
 } from "./hack.h.js";
 import { release_data, update_file } from "./hack.h.macros.js";
 import { DEADMONSTER } from "./monst.h.macros.js";
+import { PARKEDMONSTER } from "./monst.h.macros.js";
 import { NHJS_SIZEOF_light_source } from "./nhjs_struct_sizes.h.js";
 import { OBJ_FREE } from "./obj.h.js";
 import { Is_candle, ignitable } from "./obj.h.macros.js";

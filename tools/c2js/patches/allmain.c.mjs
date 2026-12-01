@@ -4,7 +4,7 @@ export default {
   file: "src/allmain.c",
   patches: [
     {
-      why: "moveloop_preamble() and maybe_do_tutorial() can be called by the session driver.",
+      why: "moveloop_preamble() and maybe_do_tutorial() stay exported, as the port has had them.",
       edits: [
         {
           find: "staticfn void moveloop_preamble(boolean);",
@@ -25,7 +25,7 @@ export default {
       ],
     },
     {
-      why: "moveloop() hands the game loop over to the session driver.",
+      why: "moveloop() hands the game loop over to the session driver, which calls moveloop_start().",
       edits: [
         {
           find: String.raw`moveloop(boolean resuming)
@@ -35,8 +35,24 @@ export default {
 {
     extern void nhjs_moveloop_entry(boolean);
 
-    nhjs_moveloop_entry(resuming); /* does not return */
+    nhjs_moveloop_entry(resuming); /* the session driver (sys/c2js/nhjs_tty_api.c) runs
+                                      moveloop_start() and the loop; does not return */
+}
+
+/* what moveloop() does before its loop */
+void
+moveloop_start(boolean resuming)
+{
 `,
+        },
+        {
+          find: String.raw`
+    for (;;) {
+        moveloop_core();
+    }
+}
+`,
+          replace: "}\n",
         },
       ],
     },
@@ -53,7 +69,8 @@ export default {
     boolean monscanmove = FALSE;
     extern void nhjs_moveloop_boundary(void);
 
-    nhjs_moveloop_boundary(); /* a resumable point of the game */
+    nhjs_moveloop_boundary(); /* the host snapshots the game here and resumes from it
+                                 (js/phase2/session.js atBoundary(), js/host/game.js) */
 `,
         },
       ],

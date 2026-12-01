@@ -1,4 +1,4 @@
-/* NetHack 5.0	windows.c	$NHDT-Date: 1737345149 2025/01/19 19:52:29 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.138 $ */
+/* $NHDT-Header: NetHack 5.0 windows.c 2026/09/30_14:47:34 NetHack-5.0:1.153 $ */
 /* Copyright (c) D. Cohrs, 1993. */
 /* NetHack may be freely redistributed.  See license for details. */
 

@@ -1,4 +1,4 @@
-/* NetHack 5.0	wintty.c	$NHDT-Date: 1737691300 2025/01/23 20:01:40 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.420 $ */
+/* $NHDT-Header: NetHack 5.0 wintty.c 2026/11/02_21:05:17 NetHack-5.0:1.444 $ */
 /* Copyright (c) David Cohrs, 1991                                */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -30,6 +30,12 @@
 /* Interface definition, for windows.c */
 export const tty_procs = static_struct("tty_procs", struct_window_procs, { name: _("tty"), wp_id: wp_tty,
     wincap: (0
+     /* list perm_invent and perminv_mode in the options menu on the 80x24
+        tty.  TTY_PERM_INVENT is off on Unix (windconf.h is only #included
+        under WIN32 in global.h), so the persistent-inventory window code
+        stays compiled out: the option is listed and settable (it flips
+        iflags.perm_invent) but draws no window, leaving 80x24 intact. */
+     | WC_PERM_INVENT
 
      | WC_COLOR | WC_HILITE_PET | WC_INVERSE | WC_EIGHT_BIT_IN),
     wincap2: (0
@@ -280,6 +286,7 @@ export function tty_init_nhwindows(argcp, argv) { /* void */
     ttyDisplay.inmore = ttyDisplay.inread = ttyDisplay.intr = 0;
     ttyDisplay.dismiss_more = 0;
     ttyDisplay.color = NO_COLOR;
+    ttyDisplay.framecolor = NO_COLOR;
     ttyDisplay.attrs = 0;
     ttyDisplay.topl_utf8 = 0;
     ttyDisplay.mixed = 0;
@@ -396,6 +403,10 @@ export function tty_askname() { /* void */
                 ct = 0;
                 break;
             } /* continue outer loop */
+            if (c == ord('?') && !ct && ext_selector()) {
+                --tryct; /* the Game extensions selector (API.md, Module identity and loading), js/ext/host.js: 1 when it opened, 0 with no module configured */
+                break;
+            }
 
             /* some people get confused when their erase char is not ^H */
             if (c == ord('\b') || c == ord('\x7f')) {
@@ -461,6 +472,13 @@ export function tty_get_nh_event() { /* void */
 }
 
 function getret() { /* void */
+    /* Under NOMUX_MARKERS the recorder drives the game through a pipe
+     * in place of a terminal; wait for the key as a terminal player would
+     * (the "Hit space to continue" after early messages such as
+     * configuration-file errors). */
+    if ((!isatty(0) && !getenv(_("NOMUX_MARKERS")))
+        || program_state.early_options)
+        return;
     do { if (program_state.done_hup) { morc = ord("\x1b"); return; } } while (0);
     xputs(_("\n"));
     if (flags.standout)
@@ -493,6 +511,13 @@ export function tty_exit_nhwindows(str) { /* void */
     let i;
 
     tty_suspend_nhwindows(str);
+
+    /* Raw output during suspend belongs to the teardown message stream.
+     * Do not let its shadow row counter leak into later post-window raw
+     * output such as topten.  The next raw_print will enter raw mode and
+     * clear the shadow at that actual terminal boundary. */
+    nomux_reset_raw_mode();
+
     /*
      * Disable windows to avoid calls to window routines.
      */
@@ -2559,18 +2584,17 @@ export function tty_print_glyph(
             if (ttyDisplay.color != NO_COLOR)
                 term_end_color();
         }
-        /* we don't link with termcap.o if NO_TERMS is defined */
-        if ((tty_procs.wincap2 & WC2_EXTRACOLORS)
-            && glyphinfo.gm.customcolor != 0
-            && iflags.colorcount >= 256
+        if (glyphinfo.gm.customcolor != 0
             && !calling_from_update_inventory[0]) {
-            if ((glyphinfo.gm.customcolor & NH_BASIC_COLOR) == 0) {
+            if ((glyphinfo.gm.customcolor & NH_BASIC_COLOR) != 0) {
+                /* NH_BASIC_COLOR */
+                color = COLORVAL(glyphinfo.gm.customcolor);
+            } else if ((tty_procs.wincap2 & WC2_EXTRACOLORS)
+                       && iflags.colorcount >= 256) {
                 term_start_extracolor(glyphinfo.gm.customcolor,
                                       glyphinfo.gm.color256idx);
                 ttyDisplay.colorflags = 0;
                 colordone = TRUE;
-            } else {
-                color = COLORVAL(glyphinfo.gm.customcolor);
             }
         }
         if (!colordone) {
@@ -2862,7 +2886,7 @@ const threelineorder = static_array("threelineorder", array_of(int, MAX_PER_ROW)
     [ BL_ALIGN, BL_GOLD, BL_HP, BL_HPMAX, BL_ENE, BL_ENEMAX,
       BL_AC, BL_XP, BL_EXP, BL_HD, BL_HUNGER, BL_CAP,
       BL_FLUSH, blPAD, blPAD, blPAD, blPAD, blPAD, blPAD ],
-    [ BL_LEVELDESC, BL_TIME, BL_CONDITION, BL_WEAPON, BL_ARMOR, BL_TERRAIN,
+    [ BL_LEVELDESC, BL_TIME, BL_WEAPON, BL_ARMOR, BL_TERRAIN, BL_CONDITION,
       BL_VERS, BL_FLUSH, blPAD,
       blPAD, blPAD, blPAD, blPAD, blPAD, blPAD, blPAD, blPAD, blPAD, blPAD ]
 ]);
@@ -3278,7 +3302,7 @@ function check_fields(forcefields, sz) { /* boolean */
     return valid;
 }
 
-/* #if (NH_DEVEL_STATUS != NH_STATUS_RELEASED): not in this build */
+/* #if (NH_DEVEL_STATUS != NH_STATUS_RELEASED) && !defined(NHJS_PORT): not in this build */
 
 /*
  * This is what places a field on the tty display.
@@ -3472,6 +3496,8 @@ function render_status() { /* void */
         do { if (program_state.done_hup) { morc = ord("\x1b"); return; } } while (0);
         y = row;
         tty_curs(WIN_STATUS, 1, y);
+        finalx[row][NOW] = 0; /* track the row's rightmost painted column
+                               * as a maximum (below) */
         for (i = 0; (idx = fieldorder[0][row][i]) != BL_FLUSH; ++i) {
             if (!chars[status_activefields + idx])
                 continue;
@@ -3701,7 +3727,13 @@ function render_status() { /* void */
                 /* not rendered => same text as before */
                 x += tlth;
             }
-            finalx[row][NOW] = x - 1;
+            /* a right-indented BL_CONDITION on the 3rd row is painted farther
+             * right than the trailing WEAPON/ARMOR fields; assigning finalx
+             * per field leaves it short of the condition, so cl_end never
+             * clears the condition's stale trailing glyphs when it shifts or
+             * shrinks (Blind -> Blindnd).  Track the largest painted column. */
+            if (x - 1 > finalx[row][NOW])
+                finalx[row][NOW] = x - 1;
             /* reset .redraw and .dirty now that field has been rendered */
             tty_status[NOW][idx].dirty  = FALSE;
             tty_status[NOW][idx].redraw = FALSE;
@@ -3763,6 +3795,7 @@ import {
     WC2_HITPOINTBAR, WC2_PETATTR, WC2_RESET_STATUS, WC2_SELECTSAVED, WC2_STATUSLINES,
     WC2_SUPPRESS_HIST, WC2_URGENT_MESG, WC2_U_UTF8STR, WC_COLOR, WC_EIGHT_BIT_IN, WC_HILITE_PET,
     WC_INVERSE, WININIT, struct_window_procs, wp_tty,
+    WC_PERM_INVENT,
 } from "../../src/winprocs.h.js";
 import {
     MAXWIN, NHW_BASE, TOPLINE_EMPTY, TOPLINE_NEED_MORE, TOPLINE_NON_EMPTY, TOPLINE_SPECIAL_PROMPT,
@@ -3787,12 +3820,14 @@ import { chars, stack_frame, stack_pop, uchars } from "../../rt/heap.js";
 import { and64, not64 } from "../../rt/int64.js";
 import {
     BUFSIZ, EOF, EXIT_SUCCESS, SIGWINCH, fflush, fputs, free, perror, putchar, puts, setbuf, signal,
+    getenv, isatty,
     sprintf, stdout, strcat, strchr, strcmp, strcpy, strlen, strncpy,
 } from "../../rt/libc.js";
 import {
     init_list, init_string, stack_array, stack_struct, stack_var, static_array, static_struct,
     static_var,
 } from "../../rt/locals.js";
+import { ext_selector } from "../../rt/port.js";
 import { _ } from "../../rt/strings.js";
 import {
     addr_of, array_of, ptr_add, ptr_to, ref_to, sizeof_member, struct_assign, view_of,
@@ -3831,6 +3866,7 @@ import { tty_get_ext_cmd, tty_getlin, xwaitforspace } from "./getline.js";
 import {
     backsp, cl_end, cl_eos, cmov, graph_off, graph_on, home, nocmov,
     nomux_capture_write_input_boundary, nomux_clear_screen, nomux_putch, nomux_raw_emit,
+    nomux_reset_raw_mode,
     standoutbeg, standoutend, term_attr_fixup, term_clear_screen, term_curs_set, term_end_attr,
     term_end_color, term_end_extracolor, term_end_raw_bold, term_shutdown, term_start_attr,
     term_start_bgcolor, term_start_color, term_start_extracolor, term_start_raw_bold, term_startup,

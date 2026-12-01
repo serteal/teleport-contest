@@ -1,4 +1,4 @@
-/* NetHack 5.0	rumors.c	$NHDT-Date: 1594370241 2020/07/10 08:37:21 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.56 $ */
+/* $NHDT-Header: NetHack 5.0 rumors.c 2026/06/20_22:26:43 NetHack-5.0:1.95 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -526,10 +526,11 @@ export function outrumor(
     switch (mechanism) {
     case BY_ORACLE:
         /* Oracle delivers the rumor */
-        pline(_("True to her word, the Oracle %ssays: "),
+        pline(_("True to her word, the Oracle %s%s: "),
               (!rn2(4) ? _("offhandedly ")
                        : (!rn2(3) ? _("casually ")
-                                  : (rn2(2) ? _("nonchalantly ") : _("")))));
+                                  : (rn2(2) ? _("nonchalantly ") : _("")))),
+              says());
               ;
         verbalize1(line);
         /* [WIS exercised by getrumor()] */
@@ -958,4 +959,5 @@ import { There, You, impossible, nhassert_failed, pline } from "./pline.js";
 import { rn2, rnd } from "./rnd.js";
 import { sfi_ulong, sfi_unsigned, sfo_ulong } from "./sfbase.js";
 import { money2mon } from "./shk.js";
+import { says } from "./shk.js";
 const __FILE__ = "rumors.c";

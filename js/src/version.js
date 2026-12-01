@@ -1,4 +1,4 @@
-/* NetHack 5.0	version.c	$NHDT-Date: 1737622664 2025/01/23 00:57:44 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.105 $ */
+/* $NHDT-Header: NetHack 5.0 version.c 2026/06/20_22:26:43 NetHack-5.0:1.120 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2018. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -153,6 +153,8 @@ export function doextversion() { /* int */
         chars[--p] = ord(' ');
         putstr()(win, 0, p);
     }
+    if (ext_version_line()) /* Extensions: line (API.md, Module identity and loading), js/ext/host.js; 0 with no module enabled */
+        putstr()(win, 0, ext_version_line());
 
     if (use_dlb) {
         f = dlb_fopen(_(OPTIONS_USED), _("r"));
@@ -305,7 +307,8 @@ export function check_version(
     }
     if (
 
-        version_data.incarnation != nomakedefs.version_number
+        version_data.incarnation < VERSION_COMPATIBILITY
+        || version_data.incarnation > nomakedefs.version_number
 
         ) {
         if (complain) {
@@ -499,7 +502,7 @@ export const critical_sizes = static_array("critical_sizes", struct_critical_siz
     { ucsize: sizeof(struct_objclass), nm: _("struct objclass") },
     { ucsize: sizeof(struct_oextra), nm: _("struct oextra") },
     { ucsize: sizeof(struct_q_score), nm: _("struct q_score") },
-    { ucsize: sizeof(struct_rm), nm: _("struct rm") },
+    { ucsize: sizeof(struct_rm), nm: _("struct rm") },               /* [61] */
     { ucsize: sizeof(struct_spell), nm: _("struct spell") },
     { ucsize: sizeof(struct_stairway), nm: _("struct stairway") },
     { ucsize: sizeof(struct_s_level), nm: _("struct s_level") },
@@ -691,9 +694,13 @@ export function compare_critical_bytes(nhfp, idx_1st_mismatch, utdflags) { /* in
  *   SF_DM_IL32LLP64_ON_I32LP64      (8) Windows x64 savefile on Unix 64
  *   SF_DM_MISMATCH                  (9) some other mismatch
  */
-export function validate(nhfp, name, without_waitsynch_perfile) { /* int */
+export function validate(nhfp, name, without_waitsynch_perfile,
+         additional_utd_flags) { /* int */
     let utdflags = 0;
     let validsf = 0;
+
+if (additional_utd_flags)
+        utdflags = or64u(utdflags, additional_utd_flags);
 
     if (nhfp.structlevel)
         utdflags = or64u(utdflags, UTD_CHECKSIZES);
@@ -740,6 +747,7 @@ import { struct_obj, struct_oextra } from "./obj.h.js";
 import { struct_fruit, struct_objclass } from "./objclass.h.js";
 import {
     COPYRIGHT_BANNER_A, COPYRIGHT_BANNER_B, COPYRIGHT_BANNER_D, PATCHLEVEL, VERSION_MAJOR,
+    VERSION_COMPATIBILITY,
     VERSION_MINOR,
 } from "./patchlevel.h.js";
 import { struct_q_score } from "./quest.h.js";
@@ -765,6 +773,7 @@ import { chars, stack_frame, stack_pop, uchars } from "../rt/heap.js";
 import { and64u, not64u, or64u, shl64 } from "../rt/int64.js";
 import { atoi, sprintf, strchr, strcmp, strcpy, strlen, strncpy, strrchr } from "../rt/libc.js";
 import { init_list, stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
+import { ext_version_line } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, array_of, ptr_to, ref_of, struct, void_t } from "../rt/struct.js";
 import { nomakedefs } from "./date.js";

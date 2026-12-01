@@ -1,4 +1,5 @@
-/* NetHack 5.0	optlist.h */
+/* $NHDT-Header: NetHack 5.0 optlist.h 2026/08/19_11:16:57 NetHack-5.0:1.122 $ */
+/* Copyright (c) Michael Allison 2024. */
 /* NetHack may be freely redistributed.  See license for details. */
 
 /*
@@ -213,6 +214,9 @@ export const tiled_map_Def = Off;
 
     export const opt_herecmd_menu = opt_help + 1;
 
+/* there is no optfn_hicolor() defined in options.c presently
+   and that is required for NHOPTC */
+
     export const opt_hilite_pet = opt_herecmd_menu + 1;
 
     export const opt_hilite_pile = opt_hilite_pet + 1;
@@ -297,7 +301,9 @@ export const tiled_map_Def = Off;
 
     export const opt_montelecontrol = opt_monpolycontrol + 1;
 
-    export const opt_monsters = opt_montelecontrol + 1;
+    export const opt_mods = opt_montelecontrol + 1;
+
+    export const opt_monsters = opt_mods + 1;
 
     export const opt_mouse_support = opt_monsters + 1;
 
@@ -465,7 +471,9 @@ export const tiled_map_Def = Off;
 
     export const opt_tutorial = opt_travel_debug + 1;
 
-    export const opt_use_darkgray = opt_tutorial + 1;
+    export const opt_undo = opt_tutorial + 1;
+
+    export const opt_use_darkgray = opt_undo + 1;
 
     export const opt_use_inverse = opt_use_darkgray + 1;
 

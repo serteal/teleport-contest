@@ -1,6 +1,6 @@
 // The game needs nothing outside js/ and frozen/: copy them to a temporary directory, then
-// score public sessions there with the frozen scorer's worker in a child process. Nothing is
-// written into the repository.
+// score public sessions re-recorded on the reference C (fixtures/sessions) there with the
+// frozen scorer's worker in a child process. Nothing is written into the repository.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
@@ -18,7 +18,7 @@ test("a copy of js/ and frozen/ alone scores sessions", () => {
     cpSync(join(REPO, "js"), join(dir, "js"), { recursive: true });
     cpSync(join(REPO, "frozen"), join(dir, "frozen"), { recursive: true });
     cpSync(join(REPO, "package.json"), join(dir, "package.json"));
-    symlinkSync(join(REPO, "sessions"), join(dir, "sessions"));
+    symlinkSync(join(REPO, "test/e2e/fixtures/sessions"), join(dir, "sessions"));
     for (const name of SESSIONS) {
       const r = spawnSync(process.execPath, [join(dir, "frozen", "ps_test_runner.mjs"), join(dir, "sessions", `${name}.session.json`)], {
         cwd: dir,

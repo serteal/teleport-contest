@@ -1,4 +1,4 @@
-/* NetHack 5.0	dogmove.c	$NHDT-Date: 1725733007 2024/09/07 18:16:47 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.156 $ */
+/* $NHDT-Header: NetHack 5.0 dogmove.c 2026/08/16_14:31:31 NetHack-5.0:1.180 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -260,8 +260,10 @@ export function dog_eat(mtmp,
             if (tunnels(mtmp.data))
                 pline_mon(mtmp, _("%s digs in."), noit_Monnam(mtmp));
             else
-                pline_mon(mtmp, _("%s %s %s."), noit_Monnam(mtmp),
-                      devour ? _("devours") : _("eats"), obj_name);
+                pline_mon(mtmp, _("%s %s %s."),
+                          devour ? noit_or_your_Monnam(mtmp)
+                                 : noit_Monnam(mtmp),
+                          devour ? _("devours") : _("eats"), obj_name);
         } else if (seeobj) {
             obj_name = distant_name(obj, doname);
             pline(_("It %s %s."), devour ? _("devours") : _("eats"), obj_name);
@@ -1550,6 +1552,7 @@ import { is_lava, is_pool } from "./dbridge.js";
 import { cg, flags, gb, gf, gg, gi, gn, gy, iflags, svl, svm, u } from "./decl.js";
 import { canseemon, glyph_at, mon_visible, newsym } from "./display.js";
 import { Mgender, Monnam, noit_Monnam, pmname, y_monnam } from "./do_name.js";
+import { noit_or_your_Monnam } from "./do_name.js";
 import { dogfood } from "./dog.js";
 import { defsyms } from "./drawing.js";
 import { eaten_stat } from "./eat.js";

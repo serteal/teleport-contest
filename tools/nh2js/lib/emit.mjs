@@ -92,10 +92,12 @@ export class Module {
       if (!byModule.has(rel)) byModule.set(rel, []);
       byModule.get(rel).push(name);
     }
+    const kept = BASELINE[this.rel]?.imports || {}, line = BASELINE[this.rel]?.line || {};
     for (const [rel, names] of byModule) {
       let p = path.posix.relative(from, rel);
       if (!p.startsWith(".")) p = "./" + p;
-      lines.push(importStatement(names, p));
+      const was = Object.hasOwn(kept, p) ? kept[p] : Object.hasOwn(line, p) ? line[p] : null;
+      lines.push(importStatement(names, p, was));
     }
     for (const k of [...this.opaque.keys()].sort()) lines.push(this.opaque.get(k));
     if (this.fileConst) lines.push(`const __FILE__ = "${this.fileConst}";`);
@@ -104,22 +106,62 @@ export class Module {
 }
 
 /**
+ * The line layout of the emitted modules at the baseline (Phase 1) commit: per module, the
+ * import statements written on several lines and the hoisted locals of functions with gotos
+ * (tools/nh2js/baseline-layout.mjs writes it; a committed input, so emitting depends on nothing
+ * else). Kept so that a name added or removed changes its own line, not every line after it.
+ */
+export const BASELINE = JSON.parse(fs.readFileSync(new URL("../baseline-layout.json", import.meta.url), "utf8"));
+
+/**
  * `import { a, b } from "p";` on one line when it fits in IMPORT_WIDTH columns, else the names
  * wrapped at that width, four spaces in, between `import {` and `} from "p";`.
+ *
+ * `kept` (the statement's lines of names at the baseline, BASELINE) keeps those lines: a name
+ * of the baseline stays on its line, the names new since go on lines of their own (wrapped as
+ * above) after the line of the name sorted before them, and a line whose names are all gone is
+ * dropped. Unchanged names give the baseline's statement as it was.  A statement the baseline
+ * wrote on one line (`kept` a string of its names) stays that line while it still has all of
+ * them, the new names following in a statement of their own.
  */
 export const IMPORT_WIDTH = 100;
-export function importStatement(names, p) {
+export function importStatement(names, p, kept = null) {
+  const wrap = (list) => {
+    const out = [];
+    let cur = "";
+    for (const n of list) {
+      const add = cur ? `${cur} ${n},` : `    ${n},`;
+      if (cur && add.length > IMPORT_WIDTH) { out.push(cur); cur = `    ${n},`; } else cur = add;
+    }
+    if (cur) out.push(cur);
+    return out;
+  };
+  if (typeof kept === "string") {
+    const was = kept.split(" "), added = names.filter((n) => !was.includes(n));
+    if (was.every((n) => names.includes(n))) {
+      const line = `import { ${was.join(", ")} } from "${p}";`;
+      return added.length ? `${line}\n${importStatement(added, p)}` : line;
+    }
+    kept = null;
+  }
+  if (kept) {
+    const lineOf = new Map();
+    kept.forEach((l, i) => { for (const n of l.split(" ")) lineOf.set(n, i); });
+    const old = kept.map(() => []), added = [[], ...kept.map(() => [])];
+    let at = 0; // added[0]: new names sorted before every baseline name; added[i + 1]: after line i
+    for (const n of names) {
+      if (lineOf.has(n)) { at = lineOf.get(n) + 1; old[at - 1].push(n); } else added[at].push(n);
+    }
+    const lines = [...wrap(added[0])];
+    old.forEach((l, i) => {
+      if (l.length) lines.push(`    ${l.join(", ")},`);
+      lines.push(...wrap(added[i + 1]));
+    });
+    return ["import {", ...lines, `} from "${p}";`].join("\n");
+  }
   const one = `import { ${names.join(", ")} } from "${p}";`;
   if (one.length <= IMPORT_WIDTH) return one;
-  const lines = ["import {"];
-  let cur = "";
-  for (const n of names) {
-    const add = cur ? `${cur} ${n},` : `    ${n},`;
-    if (cur && add.length > IMPORT_WIDTH) { lines.push(cur); cur = `    ${n},`; } else cur = add;
-  }
-  if (cur) lines.push(cur);
-  lines.push(`} from "${p}";`);
-  return lines.join("\n");
+  return ["import {", ...wrap(names), `} from "${p}";`].join("\n");
 }
 
 export class Emitter {

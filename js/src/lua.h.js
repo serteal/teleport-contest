@@ -6,11 +6,6 @@
 */
 
 export const LUA_VERSION_NUM = 504;
-export const LUA_VERSION_RELEASE_NUM = (LUA_VERSION_NUM * 100 + 8);
-
-export const LUA_VERSION = "Lua 5.4";
-export const LUA_RELEASE = "Lua 5.4.8";
-export const LUA_COPYRIGHT = "Lua 5.4.8  Copyright (C) 1994-2025 Lua.org, PUC-Rio";
 
 /* mark for precompiled code ('<esc>Lua') */
 

@@ -1,4 +1,4 @@
-/* NetHack 5.0	zap.c	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.584 $ */
+/* $NHDT-Header: NetHack 5.0 zap.c 2026/06/20_16:31:15 NetHack-5.0:1.601 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2013. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -130,6 +130,8 @@ export function bhitm(mtmp, otmp) { /* int */
     let reveal_invis = FALSE, learn_it = stack_var(boolean, FALSE);
     let dbldam = (Role_if(PM_KNIGHT) && u.uhave.questart ? 1 : 0);
     let skilled_spell, helpful_gesture = FALSE;
+    /* dozap() tracks the wand being zapped through gc.current_wand */
+    let tracked = +(otmp == gc.current_wand);
     let dmg, otyp = otmp.otyp; /* otmp is not NULL */
     let zap_type_text = _("spell");
     let obj;
@@ -137,6 +139,8 @@ export function bhitm(mtmp, otmp) { /* int */
                                && M_AP_TYPE(mtmp) != M_AP_NOTHING);
     /* box_or_door(): mimic appearances that have locks */
 
+    if (!ext_zap_monster(mtmp, otmp)) /* extension hooks attack_monster, hero_attack_monster (API.md §3), js/ext/host.js; 0 refuses the beam: bhitm() returns 0, as for a monster it does not affect */
+        return 0;
     if (engulfing_u(mtmp))
         reveal_invis = FALSE;
 
@@ -514,6 +518,10 @@ export function bhitm(mtmp, otmp) { /* int */
         if (mtmp.isshk && !chars[u.ushops])
             hot_pursuit(mtmp);
     }
+    /* angering a temple priest brings down his god's lightning, which
+       might have destroyed the wand */
+    if (tracked && !gc.current_wand)
+        learn_it[0] = FALSE;
     /* note: gb.bhitpos won't be set if swallowed, but that's okay since
      * reveal_invis will be false.  We can't use mtmp->mx, my since it
      * might be an invisible worm hit on the tail.
@@ -574,7 +582,7 @@ function probe_objchain(otmp) { /* void */
             otmp.lknown = 1;
             if (!SchroedingersBox(otmp))
                 otmp.cknown = 1;
-        } else if (otmp.otyp == TIN)
+        } else if (otmp.otyp == TIN || otmp.otyp == EGG)
             otmp.known = 1;
     }
 }
@@ -835,6 +843,10 @@ export function revive(corpse, by_hero) { /* struct monst * */
     let mmflags = NO_MINVENT | MM_NOWAIT | MM_NOMSG;
     let montype = stack_var(int), cgend, container_nesting = stack_var(int, 0);
     let is_zomb;
+    /* normally use the name on the corpse object, but don't if drawing a
+     * player's ghost back into its body, in which case use the ghost's
+     * (player's) name */
+    let use_corpse_name = TRUE;
 
     if (corpse.otyp != CORPSE) {
         impossible(_("Attempting to revive %s?"), xname(corpse));
@@ -1028,6 +1040,16 @@ export function revive(corpse, by_hero) { /* struct monst * */
                     mtmp.mtame = ghost.mtame;
                 }
             }
+            /* copy over ghost's name and struct ebones to newly revived "hero";
+             * has_mgivenname should always be true because there are guards
+             * against renaming a ghost, but check it just to be sure */
+            if (has_mgivenname(ghost)) {
+                mtmp = christen_monst(mtmp, MGIVENNAME(ghost));
+                /* don't let player-provided name of corpse override actual
+                 * name of ex-hero */
+                use_corpse_name = FALSE;
+            }
+            copy_mextra(mtmp, ghost); /* pass on struct ebones */
             /* was ghost, now alive, it's all very confusing */
             mtmp.mconf = 1;
             /* separate ghost monster no longer exists */
@@ -1037,7 +1059,7 @@ export function revive(corpse, by_hero) { /* struct monst * */
     }
 
     /* monster retains its name */
-    if (has_oname(corpse) && !unique_corpstat(mtmp.data))
+    if (use_corpse_name && has_oname(corpse) && !unique_corpstat(mtmp.data))
         mtmp = christen_monst(mtmp, ONAME(corpse));
     /* partially eaten corpse yields wounded monster */
     if (corpse.oeaten)
@@ -2275,7 +2297,7 @@ export function bhito(obj, otmp) { /* int */
                     if (cansee(ox[0], oy[0])) {
                         if (canspotmon(mtmp)) {
                             pline(_("%s is resurrected!"),
-                                  upstart(noname_monnam(mtmp, ARTICLE_THE)));
+                                  mtmp.mtame ? YMonnam(mtmp) : Monnam(mtmp));
                             learn_it = by_u ? TRUE : gz.zap_oseen;
                         } else {
                             /* saw corpse but don't see monster: maybe
@@ -2561,13 +2583,17 @@ export function dozap() { /* int */
             pline(_("%s glows and fades."), The(xname(obj)));
         /* make him pay for knowing !NODIR */
     } else if (need_dir && !u.dx && !u.dy && !u.dz) {
-        if ((damage = zapyourself(obj, TRUE)) != 0) {
-            let buf = stack_array(char, BUFSZ);
+        let buf = stack_array(char, BUFSZ);
 
-            sprintf(buf, _("zapped %sself with %s"), uhim(), killer_xname(obj))
-;
+        /* the effect might use up the wand, so name it first and track
+           it through current_wand, which dealloc_obj() clears */
+        sprintf(buf, _("zapped %sself with %s"), uhim(), killer_xname(obj));
+        gc.current_wand = obj;
+        damage = zapyourself(obj, TRUE);
+        obj = gc.current_wand;
+        gc.current_wand = null;
+        if (damage)
             losehp(Maybe_Half_Phys(damage), buf, NO_KILLER_PREFIX);
-        }
     } else {
         /*      Are we having fun yet?
          * weffects -> buzz(obj->otyp) -> zhitm (temple priest) ->
@@ -2609,6 +2635,8 @@ function boxlock_invent(obj) { /* void */
 export function zapyourself(obj, ordinary) { /* int */
     const $frame = stack_frame(); try {
     let learn_it = stack_var(boolean, FALSE);
+    /* dozap() tracks the wand being zapped through gc.current_wand */
+    let tracked = +(obj == gc.current_wand);
     let damage = 0;
     let orig_dmg = 0; /* for passing to destroy_items() */
 
@@ -2909,6 +2937,10 @@ export function zapyourself(obj, ordinary) { /* int */
         impossible(_("zapyourself: object %d used?"), obj.otyp);
         break;
     }
+    /* the effect might have used up the wand (dealloc_obj() clears
+       current_wand when it does) */
+    if (tracked && !gc.current_wand)
+        learn_it[0] = FALSE;
     /* if effect was observable then discover the wand type provided
        that the wand itself has been seen */
     if (learn_it[0])
@@ -3324,6 +3356,8 @@ export function weffects(obj$) { /* void */
     const obj = stack_var(ptr_to(struct_obj), obj$);
     let otyp = obj[0].otyp;
     let disclose = FALSE, was_unkn = +!objects[otyp].oc_name_known;
+    /* dozap() tracks the wand being zapped through gc.current_wand */
+    let tracked = +(obj[0] == gc.current_wand);
 
     exercise(A_WIS, TRUE);
     if (u.usteed && (objects[otyp].oc_dir != NODIR) && !u.dx && !u.dy
@@ -3357,6 +3391,10 @@ export function weffects(obj$) { /* void */
             impossible(_("weffects: unexpected spell or wand"));
         disclose = TRUE;
     }
+    /* angering a temple priest brings down his god's lightning, which
+       might have destroyed the wand */
+    if (tracked && !gc.current_wand)
+        disclose = FALSE;
     if (disclose) {
         learnwand(obj[0]);
         if (was_unkn)
@@ -3453,7 +3491,7 @@ export function hit(
 export function miss(str, mtmp) { /* void */
     pline(_("%s %s %s."), The(str), vtense(str, _("miss")),
           ((cansee(gb.bhitpos.x, gb.bhitpos.y) || canspotmon(mtmp))
-           && flags.verbose) ? mon_nam(mtmp) : _("it"));
+           && flags.verbose) ? (mtmp.mtame ? noit_mon_nam(mtmp) : mon_nam(mtmp)) : _("it"));
 }
 
 function skiprange(range, skipstart, skipend) { /* void */
@@ -3615,6 +3653,7 @@ function zap_map(
             recalc_block_point(x, y);
             newsym(x, y);
             if (cansee(x, y)) {
+                ext_door_site(x, y, _("magic")); /* door_message site (API.md §3), js/ext/host.js; no answer */
                 pline(_("Probing reveals a secret door."));
                 learn_it[0] = TRUE;
             } else if (Is_rogue_level(u.uz)) { /* from zap_over_floor() */
@@ -3690,7 +3729,9 @@ function zap_map(
  *  is the monster hit (weapon != ZAPPED_WAND), or a null monster pointer.
  *
  *  Thrown and kicked objects (THROWN_WEAPON or KICKED_WEAPON) may be
- *  destroyed and *pobj set to NULL to indicate this.
+ *  destroyed and *pobj set to NULL to indicate this.  So may a zapped
+ *  wand (ZAPPED_WAND), if hitting a temple priest brings down his god's
+ *  lightning.
  *
  *  Check !u.uswallow before calling bhit().
  *  This function reveals the absence of a remembered invisible monster in
@@ -3713,6 +3754,8 @@ export function bhit(
     var shopdoor = FALSE, point_blank = TRUE;
     var in_skip = FALSE, allow_skip = FALSE;
     var tethered_weapon = FALSE;
+    /* dozap() tracks the wand being zapped through gc.current_wand */
+    var tracked = +(weapon == ZAPPED_WAND && obj == gc.current_wand);
     var skiprange_start = stack_var(int, 0), skiprange_end = stack_var(int, 0), skipcount = 0;
     var was_returning = (iflags.returning_missile == addr_of(obj)) ? obj
                                 : null;
@@ -3906,6 +3949,12 @@ export function bhit(
                 if (fhitm(mtmp, obj)) {
                     result = mtmp;
                     break bhit_done;
+                }
+                /* angering a temple priest brings down his god's
+                   lightning, which might have destroyed the wand */
+                if (tracked && !gc.current_wand) {
+                    pobj[0] = null;
+                    break;
                 }
                 range -= 3;
             }
@@ -4729,7 +4778,9 @@ export function dobuzz(
  case "buzzmonst": $goto = null;
             gn.notonhead = +(mon.mx != gb.bhitpos.x
                             || mon.my != gb.bhitpos.y); }
-            if (!forcemiss && zap_hit(find_mac(mon), spell_type)) {
+            if (!ext_ray_at(mon, type)) { /* extension hooks attack_monster, hero_attack_monster (API.md §3), js/ext/host.js (the latter for the hero's rays, not one turned to the steed); 0 refuses the ray */
+                ; /* it neither hits nor misses: the ray passes on through the monster's square */
+            } else if (!forcemiss && zap_hit(find_mac(mon), spell_type)) {
                 if (mon_reflects(mon, 0)) {
                     if (cansee(mon.mx, mon.my)) {
                         hit(flash_str(fltyp, FALSE), mon, exclam(0));
@@ -5002,7 +5053,7 @@ export function zap_over_floor(
     var mon;
     var t;
     var lev = levl()[x][y];
-    var see_it = cansee(x, y), yourzap;
+    var see_it = (ext_door_site(x, y, _("magic")), cansee(x, y)), yourzap; /* door_message site (API.md §3), js/ext/host.js */
     var rangemod = 0, damgtype = zaptype(type) % 10;
     var lavawall = +(lev.typ == LAVAWALL);
 
@@ -6286,7 +6337,7 @@ import {
     boolean, coordxy,
 } from "./global.h.js";
 import {
-    ARM, ARTICLE_THE, CORPSTAT_FEMALE, CORPSTAT_GENDER, CORPSTAT_HISTORIC, CORPSTAT_MALE,
+    ARM, CORPSTAT_FEMALE, CORPSTAT_GENDER, CORPSTAT_HISTORIC, CORPSTAT_MALE,
     COST_CANCEL, COST_DRAIN, COST_UNBLSS, COST_UNCURS, CXN_NORMAL, CXN_NO_PFX, CXN_PFX_THE, DIED,
     ECMD_CANCEL, ECMD_OK, ECMD_TIME, ENL_GAMEINPROGRESS, EYE, FACE, FLASHED_LIGHT, FM_FMON, FOOT,
     GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, GETOBJ_SUGGEST, HEAD, INVIS_BEAM, KICKED_WEAPON, KILLED_BY,
@@ -6305,6 +6356,7 @@ import { Snprintf } from "./hacklib.h.macros.js";
 import { showdebug } from "./lint.h.macros.js";
 import { struct_bill_x } from "./mextra.h.js";
 import { ESHK, has_mcorpsenm } from "./mextra.h.macros.js";
+import { MGIVENNAME, has_mgivenname } from "./mextra.h.macros.js";
 import { SHOPBASE } from "./mkroom.h.js";
 import {
     AD_ACID, AD_COLD, AD_DISN, AD_DRLI, AD_DRST, AD_ELEC, AD_FIRE, AD_MAGM, AD_RBRE, AD_SEDU,
@@ -6414,6 +6466,7 @@ import { abs, assert, free, sprintf, strcat, strchr, strcpy, strlen } from "../r
 import {
     init_list, init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import { ext_door_site, ext_ray_at, ext_zap_monster } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, elt, ptr_to, ref_of, struct, struct_assign, view_of,
@@ -6442,7 +6495,9 @@ import {
 import { boulder_hits_pool } from "./do.js";
 import {
     Amonnam, Monnam, a_monnam, christen_monst, free_oname, hcolor, hliquid, mon_nam, mon_pmname,
-    noit_Monnam, noname_monnam, rndmonnam,
+    YMonnam,
+    noit_Monnam, rndmonnam,
+    noit_mon_nam,
 } from "./do_name.js";
 import { Ring_gone, disintegrate_arm, find_ac, hard_helmet, set_wear } from "./do_wear.js";
 import { abuse_dog, tamedog, wary_dog } from "./dog.js";
@@ -6488,6 +6543,7 @@ import {
 } from "./mkobj.js";
 import {
     can_be_hatched, check_gear_next_turn, dead_species, dealloc_monst, healmon, hideunder, killed,
+    copy_mextra,
     m_respond, maybe_unhide_at, mimic_hit_msg, minliquid, mlifesaver, mongone, monkilled, newcham,
     normal_shape, replmon, restore_cham, seemimic, set_ustuck, shieldeff_mon, unstuck, wake_nearto,
     wakeup, xkilled,

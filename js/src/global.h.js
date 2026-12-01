@@ -1,4 +1,4 @@
-/* NetHack 5.0	global.h	$NHDT-Date: 1704225560 2024/01/02 19:59:20 $  $NHDT-Branch: keni-luabits2 $:$NHDT-Revision: 1.159 $ */
+/* $NHDT-Header: NetHack 5.0 global.h 2026/09/30_14:47:34 NetHack-5.0:1.188 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2006. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -95,6 +95,22 @@ export const nhsym = uchar;
  */
 export const LARGEST_INT = 32767;
 
+/* define USING_ADDRESS_SANITIZER if ASAN is in use */
+
+/*
+ * Automatic inclusions for the subsidiary files.
+ * Please don't change the order.  It does matter.
+ */
+
+/* amiconf.h needs to be the last nested #include of config.h because
+   'make depend' will turn it into a comment, hiding anything after it */
+
+/* Displayable name of this port; don't redefine if defined in *conf.h */
+/* Pin the reference build's port name, so the version banner ('V', the
+   copyright lines) reads "Teleport NetHack ..." on every build host.  The
+   #ifndef PORT_ID block below then skips the per-OS names. */
+export const PORT_ID = "Teleport";
+
 /*
  *  Memory allocation.  Functions are declared here rather than in
  *  extern.h so that source files which use config.h instead of hack.h
@@ -171,6 +187,11 @@ export const struct_nomakedefs_s = struct("struct_nomakedefs_s", {
 /* size of terminal screen is (at least) (ROWNO+3) by COLNO */
 export const COLNO = 80;
 export const ROWNO = 21;
+
+/* room for the types extension modules add after NetHack's own (API.md §2, export const content; js/ext/content.js) */
+export const EXT_MAX_OBJECTS = 32;
+export const EXT_MAX_MONSTERS = 32;
+export const EXT_MAX_ARTIFACTS = 8;
 
 export const MAXNROFROOMS = 40;
 export const MAX_SUBROOMS = 24;

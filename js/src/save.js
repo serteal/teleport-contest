@@ -1,4 +1,4 @@
-/* NetHack 5.0	save.c	$NHDT-Date: 1737610109 2025/01/22 21:28:29 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.232 $ */
+/* $NHDT-Header: NetHack 5.0 save.c 2026/10/27_11:20:36 NetHack-5.0:1.274 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2009. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -59,6 +59,9 @@ export function dosave0() { /* int */
        when punished, make sure ball and chain are placed too */
     done_object_cleanup(); /* maybe force some items onto map */
 
+    /* ensure SAVEF is set; pcmain sets it at startup but the player
+       name may have changed since then (strstrplay, strstrstrplay) */
+    set_savefile_name(TRUE);
     done: { if (!program_state.something_worth_saving || !chars[gs.SAVEF + 0])
         break done;;
 
@@ -227,10 +230,42 @@ function savegamestate(nhfp) { /* void */
                                       urealtime.start_timing);
     sfo_long(nhfp, ref_of(svw, "wreserve"), _("wreserve"));
     Sfo_int32(nhfp, ref_of(svw, "wtreserved"), _("wtreserved"));
+    /*
+     * In a normal save operation initiated by the player,
+     * the u.ustuck_mid and u.usteed_mid were already set
+     * by savemonchn() called from savelev_core(). Under
+     * that operation, u.ustuck and u.usteed pointers no longer
+     * point to valid locations here. Their non-zero values serve
+     * only to flag that they are were set, but the pointers
+     * must not be dereferenced.
+     */
+    if (program_state.in_checkpoint) {
+        /*
+         * It is critical to ensure that u.ustuck_mid and u.usteed_mid
+         * hold current and correct data, in case this is needed by
+         * recover. The pointers, if set, are still pointing at
+         * valid data during a checkpoint operation, unlike during
+         * a synchronized save operation.
+         */
+        u.ustuck_mid = u.ustuck ? u.ustuck.m_id : 0;
+        u.usteed_mid = u.usteed ? u.usteed.m_id : 0;
+    }
+    /* youmonst isn't saved; carry the hero's disguise (hiding via #monster
+       while polymorphed into a mimic) in u, the way u.mcham carries
+       youmonst.cham, using a spare field so the save layout is unchanged */
+    u.uspare1 = or64(shl64(gy.youmonst.mappearance, 8), gy.youmonst.m_ap_type)
+;
     Sfo_you(nhfp, u, _("gamestate-you"));
-    sfo_char(nhfp, yyyymmddhhmmss(ubirthday), _("gamestate-ubirthday"), 14);
+
+    /* clear the in-memory value of these, now that they have been
+     * successfully written out.
+     */
+    u.ustuck_mid = 0;
+    u.usteed_mid = 0;
+    u.uspare1 = 0;
+    sfo_char(nhfp, yyyymmddhhmmss(ubirthday), _("gamestate-ubirthday"), NHDATELEN);
     sfo_long(nhfp, ref_of(urealtime, "realtime"), _("gamestate-realtime"));
-    sfo_char(nhfp, yyyymmddhhmmss(urealtime.start_timing), _("gamestate-start_timing"), 14);
+    sfo_char(nhfp, yyyymmddhhmmss(urealtime.start_timing), _("gamestate-start_timing"), NHDATELEN);
     /* this is the value to use for the next update of urealtime.realtime */
     urealtime.start_timing = urealtime.finish_time;
     save_killers(nhfp);
@@ -294,6 +329,9 @@ export function savestateinlock() { /* void */
     hpid[0] = 0;
 
     var nhfp;
+
+    if (!program_state.something_worth_saving || program_state.in_self_recover)
+        return;
 
     program_state.saving++; /* inhibit status and perm_invent updates */
     /* When checkpointing is on, the full state needs to be written
@@ -391,8 +429,9 @@ function savelev_core(nhfp, lev$) { /* void */
     const $frame = stack_frame(); try {
     const lev = stack_var(schar, lev$);
 
-    var i, c, r;
-    var tmpc;
+    let i, c, r;
+    let timestamp = stack_var(long);
+    let tmpc;
 
     program_state.saving++; /* even if current mode is FREEING */
 
@@ -406,33 +445,39 @@ function savelev_core(nhfp, lev$) { /* void */
      *    internal level number (ledger number);
      *    bones info;
      *    actual level data.
-     *
-     *  If we're tearing down the current level without saving anything
-     *  (which happens at end of game or upon entrance to endgame or
-     *  after an aborted restore attempt) then we don't want to do any
-     *  actual I/O.  So when only freeing, we skip to the bones info
-     *  portion (which has some freeing to do), then jump quite a bit
-     *  further ahead to the middle of the 'actual level data' portion.
      */
-    if (nhfp.mode != FREEING) {
-        /* WRITING (probably ORed with FREEING), or COUNTING */
 
+    if (!program_state.in_idlecheckpoint) {
         /* purge any dead monsters (necessary if we're starting
            a panic save rather than a normal one, or sometimes
            when changing levels without taking time -- e.g.
-           create statue trap then immediately level teleport) */
+           create statue trap then immediately level teleport);
+           do this when only freeing too: entering the endgame or
+           leaving the tutorial discards the level without writing
+           it, and savemonchn() below would otherwise free a still
+           pending detached monster without crediting the purge
+           count, which the next dmonsfree() then reports as a
+           count mismatch */
         if (iflags.purge_monsters)
             dmonsfree();
         /* clear objs_deleted list too */
         if (go.objs_deleted)
             dobjsfree(); /* really free deleted objects */
+    }
 
+    /* If we're tearing down the current level without saving anything
+     * (which happens at end of game or upon entrance to endgame or
+     * after an aborted restore attempt) then we don't want to do any
+     * actual IO.
+     * So when only freeing, we skip to the bones info
+     * portion (which has some freeing to do).
+     */
+    if (!freeing_only(nhfp)) {
         if (lev[0] >= 0 && lev[0] <= maxledgerno())
             svl.level_info[lev[0]].flags |= VISITED;
         Sfo_int(nhfp, ref_of(svh, "hackpid"), _("gamestate-hackpid"));
         sfo_xint8(nhfp, addr_of(lev), _("gamestate-dlvl"));
     }
-
     /* bones info comes before level data; the intent is for an external
        program ('hearse') to be able to match a bones file with the
        corresponding log file entry--or perhaps just skip that?--without
@@ -440,38 +485,41 @@ function savelev_core(nhfp, lev$) { /* void */
        interpret level data to find where to start; unfortunately it
        still needs to handle all the data compression schemes */
     savecemetery(nhfp, ref_of(svl.level, "bonesinfo"));
-    skip_lots: { if (nhfp.mode == FREEING) /* see above */
-        break skip_lots;;
 
-    savelevl(nhfp);
-    for (c = 0; c < COLNO; ++c) {
-        for (r = 0; r < ROWNO; ++r) {
-            Sfo_schar(nhfp, svl.lastseentyp[c] + r, _("lastseentyp"));
+    if (!freeing_only(nhfp)) {
+        savelevl(nhfp);
+        for (c = 0; c < COLNO; ++c) {
+            for (r = 0; r < ROWNO; ++r) {
+                Sfo_schar(nhfp, svl.lastseentyp[c] + r, _("lastseentyp"));
+            }
         }
-    }
-    /* svm.moves will actually be read back into svo.omoves on restore */
-    sfo_long(nhfp, ref_of(svm, "moves"), _("lev-timestmp"));
-    save_stairs(nhfp);
-    Sfo_dest_area(nhfp, svu.updest, _("lev-updest"));
-    Sfo_dest_area(nhfp, svd.dndest, _("lev-dndest"));
-    save_adjust_levelflags();
-    Sfo_levelflags(nhfp, svl.level.flags, _("lev-level_flags"));
-    rest_adjust_levelflags();
+        /* preserve idle time when copying levels; match getlev()'s
+           monster catch-up guard */
+        timestamp[0] = (!u.uz.dlevel || program_state.restoring == REST_LEVELS)
+                        ? svo.omoves
+                        : svm.moves;
+        sfo_long(nhfp, timestamp, _("lev-timestmp"));
+        save_stairs(nhfp);
+        Sfo_dest_area(nhfp, svu.updest, _("lev-updest"));
+        Sfo_dest_area(nhfp, svd.dndest, _("lev-dndest"));
+        save_adjust_levelflags(timestamp[0]);
+        Sfo_levelflags(nhfp, svl.level.flags, _("lev-level_flags"));
+        rest_adjust_levelflags(svm.moves - timestamp[0], FALSE);
 
-    Sfo_int(nhfp, ref_of(svd, "doors_alloc"), _("lev-doors_alloc"));
-    /* don't rely on underlying write() behavior to write
-     *  nothing if count arg is 0, just skip it */
-    if (svd.doors_alloc) {
-        tmpc = svd.doors;
-        for (i = 0; i < svd.doors_alloc; ++i) {
-            Sfo_nhcoord(nhfp, tmpc, _("lev-doors"));
-            tmpc = ptr_add(tmpc, 1);
+        Sfo_int(nhfp, ref_of(svd, "doors_alloc"), _("lev-doors_alloc"));
+        /* don't rely on underlying write() behavior to write
+         *  nothing if count arg is 0, just skip it */
+        if (svd.doors_alloc) {
+            tmpc = svd.doors;
+            for (i = 0; i < svd.doors_alloc; ++i) {
+                Sfo_nhcoord(nhfp, tmpc, _("lev-doors"));
+                tmpc = ptr_add(tmpc, 1);
+            }
         }
+        save_rooms(nhfp); /* no dynamic memory to reclaim */
     }
-    save_rooms(nhfp); /* no dynamic memory to reclaim */
-
     /* from here on out, saving also involves allocated memory cleanup */
- }
+
     /* timers and lights must be saved before monsters and objects */
     save_timers(nhfp, RANGE_LEVEL);
     save_light_sources(nhfp, RANGE_LEVEL);
@@ -489,7 +537,7 @@ function savelev_core(nhfp, lev$) { /* void */
     save_exclusions(nhfp);
     save_track(nhfp);
 
-    if (nhfp.mode != FREEING) {
+    if (!freeing_only(nhfp)) {
         if (nhfp.structlevel)
             bflush(nhfp.fd);
     }
@@ -504,9 +552,9 @@ function savelev_core(nhfp, lev$) { /* void */
     } finally { stack_pop($frame); }
 }
 
-export function save_adjust_levelflags() { /* void */
-    /* adjust any timestamps */
-    moves_to_relative_time(ref_of(svl.level.flags, "stasis_until"));
+export function save_adjust_levelflags(timestamp) { /* void */
+    /* use the same time base as lev-timestmp */
+    svl.level.flags.stasis_until -= timestamp;
 }
 
 function savelevl(nhfp) { /* void */
@@ -817,14 +865,19 @@ function savemonchn(nhfp, mtmp) { /* void */
 
     while (mtmp) {
         mtmp2 = mtmp.nmon;
-        if (update_file(nhfp)) {
+        if (update_file(nhfp)
+            /* during idlecheckpoint, dmonsfree() intentionally does not run,
+               so we need to skip the writing of any dead monsters */
+            && !(program_state.in_idlecheckpoint && DEADMONSTER(mtmp))) {
             mtmp.mnum = monsndx(mtmp.data);
+            if (DEADMONSTER(mtmp) && mtmp.minvent)
+                impossible(_("Dead monster still has minvent"));
             if (mtmp.ispriest)
                 forget_temple_entry(mtmp); /* EPRI() */
             savemon(nhfp, mtmp);
+            if (mtmp.minvent)
+                saveobjchn(nhfp, ref_of(mtmp, "minvent"));
         }
-        if (mtmp.minvent)
-            saveobjchn(nhfp, ref_of(mtmp, "minvent"));
         if (release_data(nhfp)) {
             if (mtmp == svc.context.polearm.hitmon) {
                 svc.context.polearm.m_id = mtmp.m_id;
@@ -1101,10 +1154,12 @@ import { BUFSZ, COLNO, FALSE, PL_NSIZ_PLUS, ROWNO, TRUE, xint8 } from "./global.
 import { Strlen } from "./global.h.macros.js";
 import {
     COUNTING, CQ_CANNED, CQ_REPEAT, ECMD_OK, FREEING, REST_GSTATE, SAVEPREFIX, TRICKED, WRITING,
+    NHDATELEN, REST_LEVELS,
     all_themes,
 } from "./hack.h.js";
 import {
     BALL_IN_MON, CHAIN_IN_MON, pline1, release_data, update_file, y_n,
+    freeing_only,
 } from "./hack.h.macros.js";
 import { Snprintf } from "./hacklib.h.macros.js";
 import { debugpline1 } from "./lint.h.macros.js";
@@ -1114,6 +1169,7 @@ import {
 import { EBONES, EDOG, EGD, EMIN, EPRI, ESHK, MCORPSENM, MGIVENNAME } from "./mextra.h.macros.js";
 import { monsndx } from "./mondata.h.macros.js";
 import { struct_monst } from "./monst.h.js";
+import { DEADMONSTER } from "./monst.h.macros.js";
 import { NUMMONS } from "./monsters.h.js";
 import { OBJ_FREE, struct_obj } from "./obj.h.js";
 import { Has_contents, OMAILCMD, OMONST, ONAME } from "./obj.h.macros.js";
@@ -1135,7 +1191,9 @@ import {
     clear_nhwindow, display_nhwindow, exit_nhwindows, getmsghistory, mark_synch,
 } from "./winprocs.h.macros.js";
 import { char, int, ord, schar, sizeof, ulong, unsigned } from "../rt/ctypes.js";
+import { long } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
+import { or64, shl64 } from "../rt/int64.js";
 import {
     EXIT_SUCCESS, SIGINT, SIG_IGN, assert, free, getuid, memset, signal, sprintf, strcpy, strlen,
 } from "../rt/libc.js";
@@ -1153,7 +1211,9 @@ import { cmdbind_freeall, cmdq_clear } from "./cmd.js";
 import { free_menu_coloring } from "./coloratt.js";
 import {
     flags, gb, gf, gg, gh, gi, gl, gm, go, gs, gu, iflags, program_state, svc, svd, svh, svk, svl,
+    gy,
     svm, svn, svp, svq, svr, svs, svu, svw, u, urealtime,
+    svo,
 } from "./decl.js";
 import { docrt, tmp_at } from "./display.js";
 import { ledger_no, maxledgerno, save_dungeon, save_exclusions } from "./dungeon.js";
@@ -1163,6 +1223,7 @@ import {
     close_nhfile, create_levelfile, create_savefile, delete_levelfile, delete_savefile, fqname,
     free_convert_filenames, get_freeing_nhfile, nh_compress, nh_sfconvert, nh_uncompress,
     open_levelfile, open_savefile, save_savefile_name,
+    set_savefile_name,
 } from "./files.js";
 import { free_glyphid_cache, glyphid_cache_status, purge_all_custom_entries } from "./glyphs.js";
 import { nomul } from "./hack.js";
@@ -1181,6 +1242,7 @@ import {
     free_autopickup_exceptions, freeroleoptvals, msgtype_free, options_free_window_colors,
 } from "./options.js";
 import { There, free_youbuf, pline } from "./pline.js";
+import { impossible } from "./pline.js";
 import { forget_temple_entry } from "./priest.js";
 import { free_rect } from "./rect.js";
 import { save_regions } from "./region.js";

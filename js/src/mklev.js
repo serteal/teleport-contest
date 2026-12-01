@@ -1,4 +1,4 @@
-/* NetHack 5.0	mklev.c	$NHDT-Date: 1737387068 2025/01/20 07:31:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.194 $ */
+/* $NHDT-Header: NetHack 5.0 mklev.c 2026/10/18_15:05:36 NetHack-5.0:1.212 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Alex Smith, 2017. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -1167,6 +1167,10 @@ function makelevel() { /* void */
         impossible(_("makelevel() called when dungeon not yet initialized."));
         init_dungeons();
     }
+    level_status_init();
+    level_status.making = 1;
+    /* gw.whitelist_shk |= 0x02; */
+
     oinit(); /* assign level dependent obj probabilities */
     clear_level_structures();
 
@@ -1318,7 +1322,7 @@ function makelevel() { /* void */
     for (i = 0; i < svn.nroom; ++i) {
         fill_special_room(svr.rooms[i]);
     }
-
+    level_status.shkready = 1;
     themerooms_post_level_generate();
 
     if (gl.luacore && nhcb_counts[NHCB_LVL_ENTER]) {
@@ -1327,6 +1331,8 @@ function makelevel() { /* void */
         nhl_pcall_handle(view_of(struct_lua_State, gl.luacore), 1, 0, _("makelevel"), NHLpa_panic);
         lua_settop(view_of(struct_lua_State, gl.luacore), 0);
     }
+    /* gw.whitelist_shk &= ~0x02; */
+    level_status.making = 0, level_status.ready = 1;
     } finally { stack_pop($frame); }
 }
 
@@ -1787,7 +1793,7 @@ function mktrap_victim(ttmp) { /* void */
     if (victim_mnum == PM_HUMAN && rn2(25))
         victim_mnum = rn1(PM_WIZARD - PM_ARCHEOLOGIST, PM_ARCHEOLOGIST);
     otmp = mkcorpstat(CORPSE, null, mons[victim_mnum], x, y, CORPSTAT_INIT);
-    otmp.age -= (TAINT_AGE + 1); /* died too long ago to safely eat */
+    otmp.age -= (INEDIBLE_AGE + 1); /* died too long ago to safely eat */
 }
 
 /* pick a random trap type, return NO_TRAP if "too hard" */
@@ -2517,8 +2523,9 @@ import {
 } from "./global.h.js";
 import {
     CORPSTAT_INIT, DIR_E, DIR_N, DIR_S, DIR_W, MKTRAP_MAZEFLAG, MKTRAP_NOFLAGS,
+    INEDIBLE_AGE,
     MKTRAP_NOSPIDERONWEB, MKTRAP_NOVICTIM, MKTRAP_SEEN, MM_NOGRP, NHCB_LVL_ENTER, NO_MM_FLAGS,
-    NO_TRAP_FLAGS, TAINT_AGE, most_themes, tut_themes,
+    NO_TRAP_FLAGS, most_themes, tut_themes,
 } from "./hack.h.js";
 import {
     DIR_180, ROLL_FROM, astral_level, max, medusa_level, mines_dnum, oracle_level, qsort, rn1,
@@ -2582,6 +2589,7 @@ import { isok } from "./cmd.js";
 import { is_lava, is_pool, is_pool_or_lava } from "./dbridge.js";
 import {
     gc, gd, gi, gl, gm, gn, gs, gt, gu, gv, gx, gy, iflags, nhcb_counts, nhcb_name, svd, svi, svl,
+    level_status, level_status_init,
     svm, svn, svr, u, xdir, ydir,
 } from "./decl.js";
 import { buried_ball_to_punishment } from "./dig.js";

@@ -147,12 +147,15 @@ export function arena_used() { return arenaNext - arenaStart; }
 // whether an initializer ran) is kept in JS maps. A host that rewinds memory in place (interactive
 // play: restore the heap image of the last command boundary, or the pristine image of a new
 // game) must rewind these maps with it: every creation is journaled, and rt_state_restore
-// undoes the creations since the matching rt_state_save.
+// undoes the creations since the matching rt_state_save.  A host that moves memory forward to
+// a later image of the same run makes the creations in between again (rt_state_redo): the
+// Phase II session's loop resume points (phase2/loop-resume.js) jump from a command boundary
+// to a later iteration of a loop, past the literals and statics that iterations made.
 
-const journal = [];
+const journal = []; // [undo, redo] of each creation
 
-/** Record how to undo one creation (rt modules only). */
-export function rt_journal(undo) { journal.push(undo); }
+/** Record how to undo and how to redo one creation (rt modules only). */
+export function rt_journal(undo, redo) { journal.push([undo, redo]); }
 
 /** An opaque mark of the current rt state (take it together with the heap image). */
 export function rt_state_save() { return { j: journal.length, next: arenaNext, start: arenaStart }; }
@@ -160,8 +163,17 @@ export function rt_state_save() { return { j: journal.length, next: arenaNext, s
 /** Undo every literal / static / initialiser created since mark m (restore the heap image too). */
 export function rt_state_restore(m) {
   if (m.start !== arenaStart) throw new Error("rt: rt_state_restore across arena regions");
-  while (journal.length > m.j) journal.pop()();
+  while (journal.length > m.j) journal.pop()[0]();
   arenaNext = m.next;
+}
+
+/** The rt state now, with the creations since mark m (for rt_state_redo). */
+export function rt_state_since(m) { return { ...rt_state_save(), made: journal.slice(m.j) }; }
+
+/** Make again the creations of s = rt_state_since(m) not made since m (then restore its heap image). */
+export function rt_state_redo(m, s) {
+  for (const e of s.made.slice(journal.length - m.j)) { e[1](); journal.push(e); }
+  arenaNext = s.next;
 }
 
 // ---- the C stack: frames for address-taken locals, local arrays and struct values ----------

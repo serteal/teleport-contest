@@ -1,4 +1,4 @@
-/* NetHack 5.0	artifact.c	$NHDT-Date: 1715889721 2024/05/16 20:02:01 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.236 $ */
+/* $NHDT-Header: NetHack 5.0 artifact.c 2026/06/20_22:26:43 NetHack-5.0:1.266 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2013. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -29,10 +29,19 @@ export const FATAL_DAMAGE_MODIFIER = 200;
 
 /* array of flags tracking which artifacts exist, indexed by ART_xx;
    ART_xx values are 1..N, element [0] isn't used; no terminator needed */
-const artiexist = static_array("artiexist", struct_arti_info, 1 + NROFARTIFACTS);
+const artiexist = static_array("artiexist", struct_arti_info, 1 + NROFARTIFACTS + EXT_MAX_ARTIFACTS);
 /* discovery list; for N discovered artifacts, the first N entries are ART_xx
    values in discovery order, the remaining (NROFARTIFACTS-N) slots are 0 */
-const artidisco = static_array("artidisco", short, NROFARTIFACTS);
+const artidisco = static_array("artidisco", short, NROFARTIFACTS + EXT_MAX_ARTIFACTS);
+
+/* rows of artilist[] and artiexist[] for module artifacts (API.md §2, content.artifacts), used by js/ext/content.js and js/ext/api.js */
+export function ext_artilist(i) { /* struct artifact * */
+    return artilist[i];
+}
+
+export function ext_artiexist(i) { /* struct arti_info * */
+    return artiexist[i];
+}
 /* note: artiexist[] and artidisco[] don't need to be in struct ga; they
  * get explicitly initialized at game start so don't need to be part of
  * bulk re-init if game restart ever gets implemented.  They are saved
@@ -65,8 +74,8 @@ function hack_artifacts() { /* void */
 
 /* zero out the artifact existence list */
 export function init_artifacts() { /* void */
-    memset(addr_of(artiexist[0]), 0, sizeof(array_of(struct_arti_info, 1 + NROFARTIFACTS)));
-    memset(addr_of(artidisco), 0, sizeof(array_of(short, NROFARTIFACTS)));
+    memset(addr_of(artiexist[0]), 0, sizeof(array_of(struct_arti_info, 1 + NROFARTIFACTS + EXT_MAX_ARTIFACTS)));
+    memset(addr_of(artidisco), 0, sizeof(array_of(short, NROFARTIFACTS + EXT_MAX_ARTIFACTS)));
     hack_artifacts();
 }
 
@@ -92,7 +101,7 @@ export function restore_artifacts(nhfp) { /* void */
 }
 
 export function artiname(artinum) { /* const char * */
-    if (artinum <= 0 || artinum > NROFARTIFACTS)
+    if (artinum <= 0 || !artilist[artinum].otyp) /* module artifacts too (API.md §2, content.artifacts) */
         return _("");
     return artilist[artinum].name;
 }
@@ -340,7 +349,7 @@ export function artifact_exists(
 
 /* mark an artifact as 'found' */
 export function found_artifact(a) { /* void */
-    if (a < 1 || a > NROFARTIFACTS)
+    if (a < 1 || !artilist[a].otyp) /* module artifacts too (API.md §2, content.artifacts) */
         impossible(_("found_artifact: invalid artifact index! (%d)"), a);
     else if (!artiexist[a].exists)
         impossible(_("found_artifact: artifact doesn't exist yet? (%d)"), a);
@@ -391,7 +400,7 @@ export function find_artifact(otmp) { /* void */
 export function nartifact_exist() { /* int */
     let i, a = 0;
 
-    for (i = 1; i <= NROFARTIFACTS; ++i)
+    for (i = 1; artilist[i].otyp; ++i) /* to artilist[]'s terminator: module artifacts too (API.md §2, content.artifacts) */
         if (artiexist[i].exists)
             ++a;
 
@@ -1603,7 +1612,8 @@ function invoke_ok(obj) { /* int */
 
     /* artifacts and other special items */
     if (obj.oartifact || objects[obj.otyp].oc_unique
-        || (obj.otyp == FAKE_AMULET_OF_YENDOR && !obj.known))
+        || (obj.otyp == FAKE_AMULET_OF_YENDOR && !obj.known)
+        || ext_invokable(obj.otyp)) /* content invokable (API.md §2, export const content), js/ext/host.js: 1 for a module type declared invokable */
         return GETOBJ_SUGGEST;
 
     /* synonym for apply, though actually invoking it will do different things
@@ -1986,6 +1996,12 @@ function arti_invoke(obj$) { /* int */
     if (!obj[0]) {
         impossible(_("arti_invoke without obj"));
         return ECMD_OK;
+    }
+    {
+        let used = ext_object_used(obj[0], _("invoke")); /* extension hook object_used invoke (API.md §3), js/ext/host.js; -1 but for an invokable module object, then ECMD_TIME (Nothing happens. when no listener used it) */
+
+        if (used >= 0)
+            return used;
     }
     oart = get_artifact(obj[0]);
     if (oart == artilist[ART_NONARTIFACT] || !oart.inv_prop) {
@@ -2684,6 +2700,7 @@ import { canspotmon, glyph_is_trap } from "./display.h.macros.js";
 import { MIGR_RANDOM, struct_d_level } from "./dungeon.h.js";
 import { In_endgame, Inhell } from "./dungeon.h.macros.js";
 import { BUFSZ, FALSE, LL_ARTIFACT, TRUE } from "./global.h.js";
+import { EXT_MAX_ARTIFACTS } from "./global.h.js";
 import { strcmpi } from "./global.h.macros.js";
 import {
     DISMOUNT_THROWN, ECMD_CANCEL, ECMD_OK, ECMD_TIME, ENL_GAMEINPROGRESS, GETOBJ_ALLOWCNT,
@@ -2771,6 +2788,7 @@ import {
     init_list, init_string, stack_array, stack_struct, stack_var, static_array, static_struct,
     static_var,
 } from "../rt/locals.js";
+import { ext_invokable, ext_object_used } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, ptr_add, ptr_diff, ptr_to, ref_of, struct, struct_assign,
@@ -2838,7 +2856,7 @@ import {
 
 // defined by artilist.h (included above; at the line shown)
 // artilist.h:49
-const artilist = static_array("artilist", struct_artifact, null, [
+const artilist = static_array("artilist", struct_artifact, (((1 + NROFARTIFACTS) + EXT_MAX_ARTIFACTS) + 1), [
 
     /* Artifact cost rationale:
      * 1.  The more useful the artifact, the better its cost.

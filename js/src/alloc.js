@@ -1,4 +1,4 @@
-/* NetHack 5.0	alloc.c	$NHDT-Date: 1737281026 2025/01/19 02:03:46 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.38 $ */
+/* $NHDT-Header: NetHack 5.0 alloc.c 2026/06/20_22:26:43 NetHack-5.0:1.44 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -52,8 +52,6 @@ export function re_alloc(oldptr, newlth) { /* long long * */
     return newptr;
 }
 
-export const PTR_FMT = "%p";
-
 /* A small pool of static formatting buffers.
  * PTRBUFSIZ:  We assume that pointers will be formatted as integers in
  * hexadecimal, requiring at least 16+1 characters for each buffer to handle
@@ -76,7 +74,10 @@ export function fmt_ptr(ptr) { /* char * */
     if (++ptrbufidx[0] >= PTRBUFCNT)
         ptrbufidx[0] = 0;
 
-    sprintf(buf, _(PTR_FMT), ptr);
+    /* An address differs on every run (ASLR), so a recording would never
+       match itself or a port.  Print a fixed placeholder instead, keeping
+       null distinct. */
+    sprintf(buf, _("%s"), ptr ? _("<ptr>") : _("<null>"));
     return buf;
 }
 

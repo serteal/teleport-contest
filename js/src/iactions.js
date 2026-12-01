@@ -1,4 +1,4 @@
-/* NetHack 5.0	iactions.c	$NHDT-Date: 1762680996 2025/11/09 01:36:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.543 $ */
+/* $NHDT-Header: NetHack 5.0 iactions.c 2026/06/20_22:26:43 NetHack-5.0:1.6 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Pasi Kallinen, 2026. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -179,11 +179,13 @@ function itemactions_pushkeys(otmp, act) { /* void */
         cmdq_add_key(CQ_CANNED, otmp.invlet);
         break;
     case IA_SACRIFICE:
+        /* The selected corpse or amulet is in inventory. */
+        cmdq_add_ec(CQ_CANNED, do_reqmenu);
         cmdq_add_ec(CQ_CANNED, dosacrifice);
         cmdq_add_key(CQ_CANNED, otmp.invlet);
         break;
     case IA_BUY_OBJ:
-        cmdq_add_ec(CQ_CANNED, dopay);
+        cmdq_add_ec(CQ_CANNED, ia_buy);
         cmdq_add_key(CQ_CANNED, otmp.invlet);
         break;
     case IA_QUAFF_OBJ:
@@ -312,9 +314,17 @@ export function itemactions(otmp) { /* int */
         ia_addmenu(win, IA_APPLY_OBJ, ord('a'), _("Use this tool to pick a lock"));
     else if (otmp.otyp == TINNING_KIT)
         ia_addmenu(win, IA_APPLY_OBJ, ord('a'), _("Use this kit to tin a corpse"));
-    else if (otmp.otyp == LEASH)
-        ia_addmenu(win, IA_APPLY_OBJ, ord('a'), _("Tie a pet to this leash"));
-    else if (otmp.otyp == SADDLE)
+    else if (otmp.otyp == LEASH) {
+        if (!otmp.corpsenm) {
+            strcpy(buf, _("Attach this leash to a pet"));
+        } else {
+            mtmp = find_mid(unsigned(otmp.corpsenm), FM_FMON);
+            if (!mtmp) /* assume this won't happen */
+                panic(_("Can't find leash's monster"));
+            sprintf(buf, _("Detach this leash from %s"), some_mon_nam(mtmp));
+        }
+        ia_addmenu(win, IA_APPLY_OBJ, ord('a'), buf);
+    } else if (otmp.otyp == SADDLE)
         ia_addmenu(win, IA_APPLY_OBJ, ord('a'), _("Place this saddle on a pet"));
     else if (otmp.otyp == MAGIC_WHISTLE
              || otmp.otyp == TIN_WHISTLE)
@@ -690,6 +700,7 @@ import {
 } from "./defsym.h.js";
 import { BUFSZ, FALSE, TRUE } from "./global.h.js";
 import { CQ_CANNED, ECMD_OK, FINGER, GETOBJ_SUGGEST, HAND, HANDS_SYM } from "./hack.h.js";
+import { FM_FMON } from "./hack.h.js";
 import { plur } from "./hack.h.macros.js";
 import { SHOPBASE } from "./mkroom.h.js";
 import { cantwield, could_twoweap } from "./mondata.h.macros.js";
@@ -715,6 +726,7 @@ import {
     ATR_NONE, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, NHW_MENU, PICK_ONE, struct_any, struct_mi,
 } from "./wintype.h.js";
 import { char, ord, sizeof_string } from "../rt/ctypes.js";
+import { unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { assert, free, sprintf, strcpy } from "../rt/libc.js";
 import { init_string, stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
@@ -727,14 +739,17 @@ import { cg, gy, u } from "./decl.js";
 import { nul_glyphinfo } from "./display.js";
 import { dodrop, donull } from "./do.js";
 import { call_ok, docallcmd, name_ok } from "./do_name.js";
+import { some_mon_nam } from "./do_name.js";
 import { dowear, ia_dotakeoff, remarm_swapwep } from "./do_wear.js";
 import { dofire, dothrow } from "./dothrow.js";
 import { surface } from "./dungeon.js";
 import { doeat, is_edible } from "./eat.js";
+import { panic } from "./end.js";
 import { doengrave } from "./engrave.js";
 import { in_rooms } from "./hack.js";
 import { eos } from "./hacklib.js";
 import { adjust_split, carrying, check_invent_gold, doorganize } from "./invent.js";
+import { find_mid } from "./light.js";
 import { objects } from "./objects.js";
 import {
     an, armor_simple_name, cxname, makeplural, simpleonames, the, the_unique_obj,
@@ -746,7 +761,7 @@ import { body_part } from "./polyself.js";
 import { dip_into, dodrink } from "./potion.js";
 import { dosacrifice } from "./pray.js";
 import { doread } from "./read.js";
-import { dopay, inhishop, shop_keeper } from "./shk.js";
+import { ia_buy, inhishop, shop_keeper } from "./shk.js";
 import { doswapweapon, dotwoweapon, dowield, dowieldquiver } from "./wield.js";
 import { add_menu, select_menu } from "./windows.js";
 import { armcat_to_wornmask, wearmask_to_obj } from "./worn.js";

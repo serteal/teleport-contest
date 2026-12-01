@@ -1,4 +1,5 @@
-// src/calendar.c: the game's clock is New York civil time, computed without the C library.
+// src/calendar.c: the game's clock is New York civil time, computed without the C library, or
+// the session's fixed offset from UTC.
 
 const newYorkTime = String.raw`#include "hack.h"
 
@@ -262,6 +263,67 @@ export default {
 {
     return nhjs_time_from_yyyymmddhhmmss(buf);
 }
+`,
+        },
+      ],
+    },
+    {
+      why: "A session that gives its zone as a fixed offset (NHJS_TZ_OFFSET) reads and renders local time in it.",
+      edits: [
+        {
+          find: "staticfn struct tm *nhjs_tm_from_time(time_t);\n",
+          replace: String.raw`staticfn struct tm *nhjs_tm_from_time(time_t);
+staticfn boolean nhjs_fixed_offset(long long *);
+
+/* the session's fixed offset (NHJS_TZ_OFFSET, config.tzOffset as
+   js/phase2/session.js sets it: the minutes to add to local time to obtain
+   UTC) as local time minus UTC in seconds, if it has one */
+staticfn boolean
+nhjs_fixed_offset(long long *offset)
+{
+    const char *minutes = nh_getenv("NHJS_TZ_OFFSET");
+
+    if (!minutes || !*minutes)
+        return FALSE;
+    *offset = -60LL * atoi(minutes);
+    return TRUE;
+}
+`,
+        },
+        {
+          find: String.raw`    offset = NHJS_MKTIME_ISDST
+                 ? NHJS_EDT_OFFSET_SECONDS
+                 : NHJS_EST_OFFSET_SECONDS;
+`,
+          replace: String.raw`    if (!nhjs_fixed_offset(&offset))
+        offset = NHJS_MKTIME_ISDST
+                     ? NHJS_EDT_OFFSET_SECONDS
+                     : NHJS_EST_OFFSET_SECONDS;
+`,
+        },
+        {
+          find: String.raw`    int isdst = nhjs_dst_for_epoch(epoch);
+    long long shifted =
+        epoch
+        + (isdst ? NHJS_EDT_OFFSET_SECONDS
+                 : NHJS_EST_OFFSET_SECONDS);
+    long long days = shifted / 86400LL;
+    long long rem = shifted % 86400LL;
+    int year, hour, minute, second;
+    unsigned month, day;
+
+`,
+          replace: String.raw`    long long offset, shifted, days, rem;
+    int isdst = 0, year, hour, minute, second;
+    unsigned month, day;
+
+    if (!nhjs_fixed_offset(&offset)) {
+        isdst = nhjs_dst_for_epoch(epoch);
+        offset = isdst ? NHJS_EDT_OFFSET_SECONDS : NHJS_EST_OFFSET_SECONDS;
+    }
+    shifted = epoch + offset;
+    days = shifted / 86400LL;
+    rem = shifted % 86400LL;
 `,
         },
       ],

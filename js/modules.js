@@ -159,6 +159,7 @@ import "./src/rect.js";
 import "./src/region.js";
 import "./src/report.js";
 import "./src/restore.js";
+import "./src/revision.js";
 import "./src/rip.js";
 import "./src/rnd.js";
 import "./src/role.js";

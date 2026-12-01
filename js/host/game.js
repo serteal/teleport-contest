@@ -158,9 +158,7 @@ export class Game {
     entry.nhjs_install_data();
     for (const [path] of vfs.walk("/")) this._persistSkip.add(path);
     entry.nhjs_install_files();
-    // A player sees the whole screen: no 6,144-byte capture buffer (win/tty/termcap.c).
-    if (this._interactive) clib.call("setenv", "NHJS_UNBOUNDED_CAPTURE", "1", 1);
-    // Nor does a player need the RNG log (NETHACK_RNGLOG, one line per random number): a game
+    // A player does not need the RNG log (NETHACK_RNGLOG, one line per random number): a game
     // shown on a display does not write it unless asked to (opts.rngLog).
     if (this._display && !this._keepRngLog) clib.call("unsetenv", "NETHACK_RNGLOG");
     restorePersistentVfs(vfs, this._storage);

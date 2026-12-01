@@ -1,4 +1,4 @@
-/* NetHack 5.0	mondata.c	$NHDT-Date: 1738638877 2025/02/03 19:14:37 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.140 $ */
+/* $NHDT-Header: NetHack 5.0 mondata.c 2026/06/20_22:26:43 NetHack-5.0:1.150 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2011. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -954,7 +954,7 @@ export function name_to_monplus(
         }
     }
 
-    for (len[0] = 0, i = LOW_PM; i < NUMMONS; i++) {
+    for (len[0] = 0, i = LOW_PM; i < NUMMONS + ext_num_monsters; i++) {
       for (mgend = MALE; mgend < NUM_MGENDERS; mgend++) {
         let m_i_len;
 

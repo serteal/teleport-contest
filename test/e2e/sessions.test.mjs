@@ -1,6 +1,8 @@
-// The game on sessions of sessions/ (emitted game + js/host + js/vendor): 3 public sessions
-// scored like frozen/ps_test_runner.mjs, key-by-key play equal to batch, a save/restore session
-// across segments, and several games in one process.
+// The game on public sessions re-recorded on the reference C (test/e2e/fixtures/sessions: the
+// keys of sessions/ played by nethack-c/build-recorder.sh's recorder, with the home directory
+// and New York daylight time of the sessions/ recordings): 3 sessions scored like
+// frozen/ps_test_runner.mjs, key-by-key play equal to batch, a save/restore session across
+// segments, and several games in one process.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -11,7 +13,7 @@ const { normalizeSession } = await import("../../frozen/session_loader.mjs");
 const { InMemoryStorage } = await import("../../js/storage.js");
 
 const load = (name) =>
-  normalizeSession(JSON.parse(readFileSync(new URL(`../../sessions/${name}.session.json`, import.meta.url), "utf8")));
+  normalizeSession(JSON.parse(readFileSync(new URL(`fixtures/sessions/${name}.session.json`, import.meta.url), "utf8")));
 const isRng = (e) => typeof e === "string" && /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(/.test(e);
 const normRng = (e) => e.replace(/\s*@\s.*$/, "").replace(/^\d+\s+/, "").trim();
 const pre = (s) => String(s).replace(/Version\s+\d+\.\d+\.\d+[^\n]*/, "<<V>>").replace(/^\d{2}:\d{2}:\d{2}\.$/gm, "<time>.");

@@ -60,12 +60,18 @@ des.teleport_region({ region = { 9,3, 9,3 } });
 
 -- TODO:
 --  - save (more of) hero state when entering
---  - quit-command should maybe exit the tutorial?
 
 -- turn on some newbie-friendly options
 nh.parse_config("OPTIONS=mention_walls");
 nh.parse_config("OPTIONS=mention_decor");
 nh.parse_config("OPTIONS=lit_corridor");
+
+
+
+
+
+
+
 
 local movekeys = tut_key("movewest") .. " " ..
    tut_key("movesouth") .. " " ..
@@ -302,6 +308,7 @@ des.trap({ type = "magic portal", coord = { 66,2 }, seen = true });
 -- squeezing through small gaps
 
 des.engraving({ coord = { 69,12 }, type = "burn", text = "Can't get through?  You're carrying too much.", degrade = false });
+des.engraving({ coord = { 70,13 }, type = "burn", text = "Drop multiple items with '" .. tut_key("droptype") .. "'", degrade = false });
 
 -- try to squeeze over boulders, find a trap door
 

@@ -1,4 +1,4 @@
-/* NetHack 5.0	config.h	$NHDT-Date: 1710344316 2024/03/13 15:38:36 $  $NHDT-Branch: keni-staticfn $:$NHDT-Revision: 1.188 $ */
+/* $NHDT-Header: NetHack 5.0 config.h 2026/09/30_14:47:34 NetHack-5.0:1.212 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2016. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -52,7 +52,7 @@
  *      tty, X11, mac, amii, BeOS, Qt, Gem, Gnome, shim
  */
 
-/* MACOS9 also means MAC windows */
+/* MAC68K also means MAC windows */
 
 /* Amiga supports AMII_GRAPHICS and/or TTY_GRAPHICS */
 
@@ -420,6 +420,8 @@ export const HACKDIR = "/usr/games/lib/nethackdir";
 /* EXTRA_SANITY_CHECKS adds extra impossible calls,
  * probably not useful for normal play */
 
+/* no debugging aids: extra invariant checks, panic backtraces */
+
 /* BREADCRUMBS employs the use of predefined compiler macros
  * __FUNCTION__ and __LINE__ to store some caller breadcrumbs
  * for use during heavy debugging sessions. Only define if your
@@ -445,8 +447,7 @@ export const HACKDIR = "/usr/games/lib/nethackdir";
 
 /* #define DUMPLOG *//* End-of-game dump logs */
 
-/* TEMPORARY - MAKE UNCONDITIONAL BEFORE RELEASE */
-/* undef this to check if sandbox breaks something */
+/* undef this to check if sandbox breaks something, but only for debugging! */
 
     /* LIVELOG (and therefore CHRONICLE)  is needed for --loglua */
 
@@ -457,6 +458,7 @@ export const HACKDIR = "/usr/games/lib/nethackdir";
  * Currently has support in:
  *     WIN32CON
  *     Qt
+ *     curses
  */
 
 /* #define IDLECHECKPOINT */

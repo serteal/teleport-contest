@@ -2,19 +2,17 @@
 //
 // NetHack compiles the patterns of MENUCOLOR, MSGTYPE and AUTOPICKUP_EXCEPTION options with
 // regcomp(REG_EXTENDED | REG_NOSUB) and only asks regexec() whether a string matches
-// (sys/share/posixregex.c).  The reference dialect is TRE built with BSD_COMPATIBILITY and
-// without REG_ENHANCED, in the "C" locale (the game never calls setlocale), where every byte
-// is one character.  musl's regex is also TRE-based
-// but another dialect: it reads \w \d \s \b \< \> and \1 as GNU extensions, accepts "a**",
-// "^*", "a||b" and an empty pattern, rejects "[[:<:]]", "[[.a.]]", "a{,2}" and a literal "{".
-// Users see the difference in which menu lines get colours, which messages are hidden and
-// which objects are picked up, and in the error text of a pattern that does not compile.
-//
-// This module is that dialect, for those flags: parse() follows TRE's tre_parse(),
-// tre_parse_bracket() and tre_parse_bound() step for step (same explicit parse stack, so the
-// same error code for every malformed pattern), and the automaton is built and run the way
-// tre_compile() and tre_tnfa_run_parallel() do it (see "TNFA" below: TRE's handling of
-// assertions on empty paths is its own, and decides some matches).
+// (sys/share/posixregex.c).  The reference C library is GNU libc, in the "C" locale (the
+// game never calls setlocale), where every byte is one character.  This module is TRE's
+// parser and automaton (BSD_COMPATIBILITY, no REG_ENHANCED): parse() follows tre_parse(),
+// tre_parse_bracket() and tre_parse_bound(), and the automaton is built and run the way
+// tre_compile() and tre_tnfa_run_parallel() do it, with GNU's rules where patterns of real
+// option files meet them: GNU's \w \W \s \S \b \B \< \>; repetitions of a repetition ("a**",
+// ".*?"); empty patterns and alternatives; '*', '+', '?' or '{' starting an expression is
+// REG_BADRPT; "[" alone is REG_BADPAT; counts above 255 are REG_ESIZE (GNU allows 32767).
+// Left as TRE has them: back-references (\1 is a literal 1), \` and \', a '{' that starts no
+// count ("a{,2}", "a{x}": literal), the anchors' view of newlines, and some malformed
+// bracket expressions' error codes ("[[:alpha", "[[.space.]]", "[a-z-0]").
 //
 //   compile(bytes)          -> { err } (a <regex.h> error code, see host/regerror.js) or { nsub, nfa }
 //   matches(nfa, bytes)     -> boolean (regexec(..., 0, NULL, 0) == 0)
@@ -48,9 +46,9 @@
 //   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
 
 // <regex.h> error codes of the dialect (1-13 have the same values as musl's)
-export const REG_NOMATCH = 1, REG_ECOLLATE = 3, REG_ECTYPE = 4, REG_EESCAPE = 5, REG_EBRACK = 7,
+export const REG_NOMATCH = 1, REG_BADPAT = 2, REG_ECOLLATE = 3, REG_ECTYPE = 4, REG_EESCAPE = 5, REG_EBRACK = 7,
   REG_EPAREN = 8, REG_EBRACE = 9, REG_BADBR = 10, REG_ERANGE = 11, REG_ESPACE = 12, REG_BADRPT = 13,
-  REG_EMPTY = 14, REG_BADMAX = 18;
+  REG_BADMAX = 15; // REG_ESIZE
 
 const RE_DUP_MAX = 255;
 const INT_MAX = 2147483647;
@@ -82,6 +80,8 @@ const CLASSES = new Map(Object.entries({
 }));
 const WORD = new Uint8Array(256); // IS_WORD_CHAR: '_' or iswalnum
 for (const c of [...CLASSES.get("alnum"), 95]) WORD[c] = 1;
+// \w \W \s \S (k 0-3)
+const gnuClass = (k) => (k < 2 ? WORD : Uint8Array.from(range(0, 255), (c) => +CLASSES.get("space").includes(c))).map((b) => b ^ (k & 1));
 
 // Character names of [[.name.]] / [[=name=]] (FreeBSD regex/cname.h, which TRE searches
 // first under BSD_COMPATIBILITY), in the table's order: tre_search_cnames() is a binary
@@ -164,7 +164,6 @@ function parseBound(re, ctx) {
   if (r === ctx.i) fail(REG_BADBR);
   if (re[r] !== 125 /* } */) fail(REG_BADBR);
   r++;
-  if (r < end && (re[r] === 63 /* ? */ || re[r] === 42 /* * */ || re[r] === 43 /* + */)) fail(REG_BADRPT);
   return { min, max, end: r };
 }
 
@@ -180,6 +179,7 @@ function parseBracket(re, ctx) {
   }
   let negate = false;
   if (re[p] === 94 /* ^ */) { negate = true; p++; }
+  if (p >= end) fail(REG_BADPAT);
   const first = p;
   const items = new BracketItems();
   for (; p < end; p++) {
@@ -313,7 +313,6 @@ const PARSE_RE = 0, PARSE_ATOM = 1, PARSE_MARK_FOR_SUBMATCH = 2, PARSE_BRANCH = 
 
 /** tre_parse() for cflags REG_EXTENDED: AST, or throws ParseError. */
 function parse(re) {
-  if (re.length <= 0) fail(REG_EMPTY);
   return new TreParser(re).run();
 }
 
@@ -358,7 +357,6 @@ class TreParser {
         case PARSE_POST_UNION: {
           const tree = stack.pop();
           const pipe = stack.pop();
-          if (pipe === this.i - 1) fail(REG_EMPTY);
           this.result = { t: "union", l: tree, r: this.result, sub: -1 };
           break;
         }
@@ -409,12 +407,9 @@ class TreParser {
     if (c === 43 || c === 63 || c === 42) {
       if (isRawAssertion(this.result)) fail(REG_BADRPT);
       const min = c === 43 ? 1 : 0, max = c === 63 ? 1 : -1;
-      if (this.i + 1 < this.end) {
-        const n = re[this.i + 1];
-        if (n === 63 || n === 42 || n === 43) fail(REG_BADRPT);
-      }
       this.i++;
       this.result = { t: "iter", x: this.result, min, max, sub: this.invisible++ };
+      this.stack.push(PARSE_POSTFIX);
     } else if (c === 123 /* { */) {
       const raw = isRawAssertion(this.result);
       this.i++;
@@ -426,6 +421,7 @@ class TreParser {
       this.result = { t: "iter", x: this.result, min: b.min, max: b.max, sub: this.invisible++ };
       this.i = b.end;
       if (raw) fail(REG_BADRPT);
+      this.stack.push(PARSE_POSTFIX);
     }
   }
 
@@ -446,7 +442,8 @@ class TreParser {
       if (this.i + 1 >= this.end) fail(REG_EESCAPE);
       // not REG_ENHANCED: a backslash makes any character literal (no \w, \1, ...)
       this.i++;
-      this.result = single(re[this.i]);
+      const k = "wWsS<>bB".indexOf(String.fromCharCode(re[this.i]));
+      this.result = k < 0 ? single(re[this.i]) : k < 4 ? lit(gnuClass(k)) : { t: "assert", a: ["BOW", "EOW", "WB", "NWB"][k - 4], sub: -1 };
       this.i++;
     } else if (c === 46 /* . */) {
       const s = new Uint8Array(256).fill(1);
@@ -461,15 +458,10 @@ class TreParser {
 
   literal() {
     const re = this.re;
-    if (this.i >= this.end) fail(this.depth > 0 ? REG_EPAREN : REG_EMPTY);
+    if (this.i >= this.end && this.depth > 0) fail(REG_EPAREN);
     const c = re[this.i];
-    if (c === 124 /* | */) fail(REG_EMPTY);
-    if (c === 123 /* { */) {
-      this.i++;
-      const b = parseBound(re, this);
-      if (b !== REG_NOMATCH) fail(REG_BADRPT);
-      this.i--;
-    } else if (c === 42 || c === 43 || c === 63) fail(REG_BADRPT);
+    if (this.i >= this.end || c === 124 /* | */) return void (this.result = { t: "empty", sub: -1 });
+    if (c === 42 || c === 43 || c === 63 || c === 123) fail(REG_BADRPT);
     this.result = single(re[this.i]);
     this.i++;
   }
@@ -487,7 +479,7 @@ class TreParser {
 // The states of the automaton are the positions; a transition reads the character of its
 // source position and checks the assertions of both ends after it (tre_make_trans).
 const A_BOL = 1, A_EOL = 2, A_BOW = 4, A_EOW = 8;
-const ASSERT_BIT = { BOL: A_BOL, EOL: A_EOL, BOW: A_BOW, EOW: A_EOW };
+const ASSERT_BIT = { BOL: A_BOL, EOL: A_EOL, BOW: A_BOW, EOW: A_EOW, WB: 16, NWB: 32 };
 const MAX_POSITIONS = 1 << 22;
 
 function expand(n, budget) {
@@ -610,7 +602,8 @@ export function matches(nfa, s) {
   // CHECK_ASSERTIONS() is true when an assertion fails; here: do they all hold at pos?
   const holds = (a, pos, prev, nxt) =>
     !((a & A_BOL && pos > 0) || (a & A_EOL && nxt !== 0) ||
-      (a & A_BOW && (WORD[prev] || !WORD[nxt])) || (a & A_EOW && (!WORD[prev] || WORD[nxt])));
+      (a & A_BOW && (WORD[prev] || !WORD[nxt])) || (a & A_EOW && (!WORD[prev] || WORD[nxt])) ||
+      (a & 16 && WORD[prev] === WORD[nxt]) || (a & 32 && WORD[prev] !== WORD[nxt]));
   for (let pos = 0; ; ) {
     const prev = pos > 0 ? s[pos - 1] : 0, nxt = pos < len ? s[pos] : 0;
     for (let i = 0; i < initial.length; i += 2) {

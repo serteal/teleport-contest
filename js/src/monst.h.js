@@ -1,4 +1,4 @@
-/* NetHack 5.0	monst.h	$NHDT-Date: 1738640524 2025/02/03 19:42:04 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.67 $ */
+/* $NHDT-Header: NetHack 5.0 monst.h 2026/08/23_22:51:13 NetHack-5.0:1.83 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2016. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -44,7 +44,6 @@ export const MINV_ALL = 0x08;
     export const M_AP_OBJECT = 2; /* an object */
     export const M_AP_MONSTER = 3; /* a monster; mostly used for cloned Wizard */
 
-export const MON_FLOOR = 0x00;
 export const MON_OFFMAP = 0x01;
 export const MON_DETACH = 0x02;
 export const MON_MIGRATING = 0x04;
@@ -54,6 +53,12 @@ export const MON_ENDGAME_FREE = 0x20;
 export const MON_ENDGAME_MIGR = 0x40;
 export const MON_OBLITERATE = 0x80;
 export const MON_STILL_ARRIVING = 0x100;
+export const MON_PARKED = 0x00000200;
+/* 0x10000000 through 0x40000000 match enum pending_terrain_effects   */
+/*                         0x10000000 *//* nonflyer_vs_liquid  */
+/*                         0x20000000 *//* candrown_vs_liquid */
+/*                         0x40000000 */
+export const TERRAIN_FALLOUT_MASK = 0x70000000;
 
 export const M_AP_TYPMASK = 0x7;
 export const M_AP_F_DKNOWN = 0x8;
@@ -165,6 +170,9 @@ export const MTSZ = 4; export const MAX_NUM_WORMS = 32; export const STRAT_APPEA
 /* these are in mspeed */
 export const MSLOW = 1;
 export const MFAST = 2;
+
+export const MON_OFF_MAP_BITS = (MON_OFFMAP | MON_DETACH | MON_LIMBO | MON_MIGRATING
+               | MON_ENDGAME_FREE | MON_ENDGAME_MIGR | MON_BUBBLEMOVE | MON_PARKED);
 
 import { aligntyp } from "./align.h.js";
 import { coordxy, xint16 } from "./global.h.js";

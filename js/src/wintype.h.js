@@ -1,4 +1,4 @@
-/* NetHack 5.0  wintype.h       $NHDT-Date: 1717880364 2024/06/08 20:59:24 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.52 $ */
+/* $NHDT-Header: NetHack 5.0 wintype.h 2026/06/20_22:26:43 NetHack-5.0:1.62 $ */
 /* Copyright (c) David Cohrs, 1991                                */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -53,8 +53,9 @@ export const struct_any = union("struct_any", {
     export const ANY_STR = ANY_ULPTR + 1; /* pointer to null-terminated char string */
     export const ANY_NFUNC = ANY_STR + 1; /* pointer to function taking no args, returning int */
     export const ANY_MASK32 = ANY_NFUNC + 1; /* 32-bit mask (stored as unsigned long) */
+    export const ANY_INT16 = ANY_MASK32 + 1; /* xint16 / coordxy (16-bit signed) */
 
-    export const ANY_INVALID = ANY_MASK32 + 1; /* leave this last */
+    export const ANY_INVALID = ANY_INT16 + 1; /* leave this last */
 
 /* menu return list */
 export const struct_mi = struct("struct_mi", {

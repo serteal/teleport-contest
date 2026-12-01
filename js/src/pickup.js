@@ -1,4 +1,4 @@
-/* NetHack 5.0	pickup.c	$NHDT-Date: 1773373633 2026/03/12 19:47:13 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.386 $ */
+/* $NHDT-Header: NetHack 5.0 pickup.c 2026/06/27_15:18:44 NetHack-5.0:1.405 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -840,6 +840,11 @@ export function autopick_testobj(otmp, calc_costly) { /* boolean */
     /* first check: reject if an unpaid item in a shop */
     if (costly[0] && !otmp.no_charge)
         return FALSE;
+    /* or if it's in use, such as a bag of holding blowing up */
+    if (otmp.in_use)
+        return FALSE;
+    if (ext_fixed(otmp.otyp)) /* content fixed (API.md §2), js/ext/host.js */
+        return FALSE;
 
     /* pickup_thrown/pickup_stolen/nopick_dropped override pickup_types and
        exceptions */
@@ -936,7 +941,7 @@ export function query_objlist(qstr,
     let sortflags;
     let tmpglyphinfo = struct_assign(stack_struct(struct_glyphinfo), nul_glyphinfo);
     let sortedolist = stack_var(ptr_to(struct_sortloot_item)), srtoli;
-    let clr = NO_COLOR;
+    let clr = NO_COLOR, puzzling_count = 0;
 
     pick_list[0] = null;
     if (!olist[0] && !engulfer)
@@ -970,6 +975,8 @@ export function query_objlist(qstr,
         (pick_list[0]).count = last.quan;
         return 1;
     }
+
+    puzzling_count = check_for_puzzling_nonmerge(olist[0]);
 
     sortflags = (((flags.sortloot == ord('f')
                    || (flags.sortloot == ord('l') && !(qflags & USE_INVLET)))
@@ -1029,7 +1036,9 @@ export function query_objlist(qstr,
                          (qflags & USE_INVLET) ? curr.invlet
                            : (first && curr.oclass == COIN_CLASS) ? ord('$') : 0,
                          def_oc_syms[(objects[curr.otyp].oc_class)].sym,
-                         ATR_NONE, clr, doname_with_price(curr),
+                         ATR_NONE, clr,
+                         puzzling_count ? doname_with_price_and_cgender(curr)
+                                          : doname_with_price(curr),
                          MENU_ITEMFLAGS_NONE);
                 first = FALSE;
             }
@@ -1606,6 +1615,10 @@ function lift_object(
             xname(obj));
         return -1;
     }
+    if (ext_fixed(obj.otyp)) { /* content fixed (API.md §2, export const content), js/ext/host.js: the fixture's line, else 0 */
+        pline(_("%s"), ext_fixed(obj.otyp));
+        return -1;
+    }
     /* override weight consideration for loadstone picked up by anybody
        and for boulder picked up by hero poly'd into a giant; override
        availability of open inventory slot iff not already carrying one */
@@ -1773,6 +1786,7 @@ export function pickup_object(
     if (uwep && uwep == obj)
         gm.mrg_to_wielded = TRUE;
     pickup_prinv(obj, count[0], _("lifting"));
+    ext_pickup(obj, count[0]); /* extension hook pickup (API.md §3), js/ext/host.js; every listener runs, no answer */
     if (obj.ghostly)
         fix_ghostly_obj(obj);
     gm.mrg_to_wielded = FALSE;
@@ -2052,6 +2066,7 @@ export function doloot() { /* int */
 function doloot_core() { /* int */
     const $frame = stack_frame(); try {
     let $goto = null; var cobj = stack_var(ptr_to(struct_obj)), cc = stack_struct(struct_nhcoord), prev_inquiry = stack_var(int), prev_loot = stack_var(boolean), any = stack_struct(struct_any), pick_list = stack_var(ptr_to(struct_mi));
+    var tmpglyphinfo = stack_struct(struct_glyphinfo);
     var nobj;
     var c = -1;
     var timepassed = 0;
@@ -2111,7 +2126,8 @@ function doloot_core() { /* int */
 
         if (num_conts > 1) {
             /* use a menu to loot many containers */
-            var n, i;
+            var n, i, tmpglyph;
+
             var win;
 
             pick_list[0] = null;
@@ -2124,7 +2140,9 @@ function doloot_core() { /* int */
                  cobj[0] = cobj[0].v.v_nexthere)
                 if (Is_container(cobj[0])) {
                     any.a_obj = cobj[0];
-                    add_menu(win, nul_glyphinfo, any, 0, 0, ATR_NONE, clr,
+                    tmpglyph = obj_to_glyph(cobj[0], rn2_on_display_rng);
+                    map_glyphinfo(0, 0, tmpglyph, 0, tmpglyphinfo);
+                    add_menu(win, tmpglyphinfo, any, 0, 0, ATR_NONE, clr,
                              doname(cobj[0]), MENU_ITEMFLAGS_NONE);
                 }
             end_menu()(win, _("Loot which containers?"));
@@ -2480,7 +2498,9 @@ function in_container(obj) { /* int */
         return -1;
 
     /* boxes, boulders, and big statues can't fit into any container */
-    if (obj.otyp == ICE_BOX || Is_box(obj) || obj.otyp == BOULDER
+    if (obj.otyp == ICE_BOX || (Is_box(obj) && !ext_holds_nothing(obj.otyp))
+        || ext_holds_nothing(gc.current_container.otyp) /* content holds: false (API.md §2), js/ext/host.js: 1 for such a box */
+        || obj.otyp == BOULDER
         || (obj.otyp == STATUE && bigmonst(mons[obj.corpsenm]))) {
         /* consumes multiple obufs but not enough to overwrite the result */
         strcpy(buf, the(xname(obj)));
@@ -2531,6 +2551,10 @@ function in_container(obj) { /* int */
         /* did not actually insert obj yet */
         if (was_unpaid)
             addtobill(obj, FALSE, FALSE, TRUE);
+        /* keep the bag where it is until it's used up below; things
+           landing at the hero's feet can knock it down a hole, and a
+           change of form can drop it if it's wielded */
+        gc.current_container.in_use = 1;
         if (obj.otyp == BAG_OF_HOLDING) /* one bag of holding into another */
             do_boh_explosion(obj, (+(obj.where == OBJ_FLOOR)));
         obfree(obj, null);
@@ -2549,9 +2573,10 @@ function in_container(obj) { /* int */
         }
         do_boh_explosion(gc.current_container, floor_container);
 
+        /* the blast may have moved the hero off the bag's spot */
         if (!floor_container)
             useup(gc.current_container);
-        else if (obj_here(gc.current_container, u.ux, u.uy))
+        else if (gc.current_container.where == OBJ_FLOOR)
             useupf(gc.current_container, gc.current_container.quan);
         else
             panic(_("in_container:  bag not found."));
@@ -2826,6 +2851,7 @@ export function use_container(
     more_containers) { /* int */ /* True iff #loot multiple and this isn't last */
     const $frame = stack_frame(); try {
     var otmp, obj = objp[0];
+    var looked = FALSE; /* ':' looked inside (object_used loot) */
     var quantum_cat, cursed_mbag, loot_out, loot_in, loot_in_first,
         stash_one, inokay, outokay, outmaybe;
     var c, emptymsg = stack_array(char, BUFSZ), qbuf = stack_array(char, QBUFSZ), pbuf = stack_array(char, QBUFSZ), xbuf = stack_array(char, QBUFSZ);
@@ -2968,6 +2994,7 @@ export function use_container(
         if (c == ord('?')) {
             explain_container_prompt(more_containers);
         } else if (c == ord(':')) { /* note: will set obj->cknown */
+            looked = TRUE; /* object_used loot */
             if (!gc.current_container.cknown)
                 used = ECMD_TIME; /* gaining info */
             container_contents(gc.current_container, FALSE, FALSE, TRUE);
@@ -3068,6 +3095,8 @@ export function use_container(
 
     sellobj_state(SELL_NORMAL); /* in case in_container() set it */
     objp[0] = gc.current_container; /* might have become null */
+    if (objp[0] && (used || looked))
+        ext_object_used(objp[0], _("loot")); /* extension hook object_used loot (API.md §3), js/ext/host.js; module containers only, answer ignored */
     if (gc.current_container)
         gc.current_container = null; /* avoid hanging on to stale pointer */
     else
@@ -3352,7 +3381,8 @@ function tip_ok(obj) { /* int */
    otherwise returns ECMD_OK. */
 function choose_tip_container_menu() { /* int */
     const $frame = stack_frame(); try {
-    let n, i;
+    let n, i, tmpglyph;
+    let tmpglyphinfo = stack_struct(struct_glyphinfo);
     let win;
     let any = stack_struct(struct_any);
     let pick_list = stack_var(ptr_to(struct_mi), null);
@@ -3368,7 +3398,9 @@ function choose_tip_container_menu() { /* int */
         if (Is_container(otmp)) {
             ++i;
             any.a_obj = otmp;
-            add_menu(win, nul_glyphinfo, any, 0, 0, ATR_NONE,
+            tmpglyph = obj_to_glyph(otmp, rn2_on_display_rng);
+            map_glyphinfo(0, 0, tmpglyph, 0, tmpglyphinfo);
+            add_menu(win, tmpglyphinfo, any, 0, 0, ATR_NONE,
                      clr, doname(otmp), MENU_ITEMFLAGS_NONE);
         }
     if (gi.invent) {
@@ -3449,10 +3481,25 @@ export function dotip() { /* int */
             } else {
                 for (cobj = svl.level.objects[cc.x][cc.y]; cobj;
                      cobj = nobj) {
+                    let target_count = stack_var(int, 0);
+                    let dum = stack_var(boolean); /* argument placeholder, not actually used */
+                    let prompt_part2 = stack_array(char, BUFSZ);
+
                     nobj = cobj.v.v_nexthere;
                     if (!Is_container(cobj))
                         continue;
-                    c = yn_function(safe_qbuf(qbuf, _("There is "), _(" here, tip it?"),
+                    /*
+                     * Calling tipcontainer_gettarget with a non-zero int ptr
+                     * as the 3rd argument just obtains the count of eligible
+                     * tip targets. No menu is displayed and no tip-target pick
+                     * is carried out.
+                     */
+                    tipcontainer_gettarget(cobj, addr_of(dum), target_count);
+                    sprintf(prompt_part2, _(" here, tip it%s%s?"), (target_count[0] == 0) ? _(" onto the ") : _(""), (target_count[0] == 0) ? surface(cobj.ox, cobj.oy)
+                                                : _(""))
+
+;
+                    c = yn_function(safe_qbuf(qbuf, _("There is "), prompt_part2,
                                       cobj,
                                       doname, ansimpleoname, _("container")), ynqchars, ord("q"), TRUE);
                     if (c == ord('q'))
@@ -3549,7 +3596,7 @@ function tipcontainer(box) { /* void */ /* or bag */
      *  if 'box' is known to be empty or known to be locked, give up
      *  before choosing 'targetbox'.
      */
-    targetbox = tipcontainer_gettarget(box, addr_of(cancelled));
+    targetbox = tipcontainer_gettarget(box, addr_of(cancelled), null);
     if (cancelled[0])
         return;
 
@@ -3628,6 +3675,8 @@ function tipcontainer(box) { /* void */ /* or bag */
                    _("As %s %s inside, you are blasted by a magical explosion!"),
                                  doname(otmp), otense(otmp, _("tumble")));
 
+                    /* keep the bag until it's used up below */
+                    targetbox.in_use = 1;
                     /* if putting one bag of holding into another, first
                        blow up the one going in, then (below) blow up the
                        one it's going into */
@@ -3684,6 +3733,8 @@ function tipcontainer(box) { /* void */ /* or bag */
 
     if (srcheld || dstheld)
         update_inventory();
+    if (box.where != OBJ_FREE && box.where != OBJ_DELETED)
+        ext_object_used(box, _("loot")); /* extension hook object_used loot (API.md §3), js/ext/host.js; answer ignored */
     } finally { stack_pop($frame); }
 }
 
@@ -3694,68 +3745,103 @@ function tipcontainer(box) { /* void */ /* or bag */
    when tipping to the floor but are when tipping into another container */
 function tipcontainer_gettarget(
     box,
-    cancelled) { /* struct obj * */
+    cancelled,
+    only_count_targets) { /* struct obj * */
     const $frame = stack_frame(); try {
-    let n, n_conts;
-    let win;
+    let n, n_conts = 0, tmpglyph, looppass, count_tiptargets = 0;
+    let tmpglyphinfo = stack_struct(struct_glyphinfo);
+    let win = WIN_ERR;
     let any = stack_struct(struct_any);
-    let buf = stack_array(char, BUFSZ);
+    let buf = stack_array(char, BUFSZ), on_the_surface = stack_array(char, BUFSZ);
     let pick_list = stack_var(ptr_to(struct_mi), null);
     let dummyobj = stack_struct(struct_obj), otmp;
-    let hands_available = TRUE, exclude_it;
+    let hands_available = TRUE, exclude_it, skip_targetmenu = FALSE;
     let clr = NO_COLOR;
 
     /* #if 0: not in this build */
 
-    win = create_nhwindow()(NHW_MENU);
-    start_menu()(win, MENU_BEHAVE_STANDARD);
+    /*
+     * looppass 0 : count the elligible drop targets
+     * looppass 1 : if there are elligible tip targets, besides the floor,
+     *              then build and present a menu of those targets, including
+     *              the floor.
+     */
+    for (looppass = 0; looppass < 2; looppass++) {
+        if (looppass == 1) {
+            if (only_count_targets) {
+                only_count_targets[0] = count_tiptargets;
+                skip_targetmenu = TRUE;
+                break;
+            }
+            if (count_tiptargets == 0) {
+                /* nothing but the floor */
+                skip_targetmenu = TRUE;
+                break;
+            }
+            win = create_nhwindow()(NHW_MENU);
+            start_menu()(win, MENU_BEHAVE_STANDARD);
 
-    struct_assign(dummyobj, cg.zeroobj); /* lint suppression; only its address matters */
-    struct_assign(any, cg.zeroany);
-    any.a_obj = dummyobj;
-    /* tip to floor does not require free hands */
-    add_menu(win, nul_glyphinfo, any, ord('-'), 0, ATR_NONE, clr,
-             /* [TODO? vary destination string depending on surface()] */
-             _("on the floor"), MENU_ITEMFLAGS_SELECTED);
-    add_menu_str(win, _(""));
+            struct_assign(dummyobj, cg.zeroobj); /* lint suppression; only its address
+                                      matters */
+            struct_assign(any, cg.zeroany);
+            any.a_obj = dummyobj;
+            /* tip to floor does not require free hands */
+            sprintf(on_the_surface, _("on the %s"), surface(u.ux, u.uy));
+            add_menu(win, nul_glyphinfo, any, ord('-'), 0, ATR_NONE, clr,
+                     on_the_surface, MENU_ITEMFLAGS_SELECTED);
+            add_menu_str(win, _(""));
 
-    n_conts = 0;
-    for (otmp = gi.invent; otmp; otmp = otmp.nobj) {
-        if (otmp == box)
-            continue;
-        /* skip non-containers; bag of tricks passes Is_container() test,
-           only include it if it isn't known to be a bag of tricks */
-        if (!Is_container(otmp)
-            || (otmp.otyp == BAG_OF_TRICKS && otmp.dknown
-                && objects[otmp.otyp].oc_name_known))
-            continue;
-        if (!n_conts++)
-            hands_available = u_handsy(); /* might issue message */
-        /* container-to-container tip requires free hands;
-           exclude container as possible target when known to be locked */
-        exclude_it = (!hands_available || (otmp.olocked && otmp.lknown) ? 1 : 0);
-        struct_assign(any, cg.zeroany);
-        any.a_obj = !exclude_it ? otmp : null;
-        sprintf(buf, _("%s%s"), !exclude_it ? _("") : _("    "), doname(otmp));
-        add_menu(win, nul_glyphinfo, any, !exclude_it ? otmp.invlet : 0, 0,
-                 ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
+            n_conts = 0;
+        }
+        for (otmp = gi.invent; otmp; otmp = otmp.nobj) {
+            if (otmp == box)
+                continue;
+            /* skip non-containers; bag of tricks passes Is_container() test,
+               only include it if it isn't known to be a bag of tricks */
+            if (!Is_container(otmp) || ext_holds_nothing(otmp.otyp) /* content holds: false (API.md §2), js/ext/host.js */
+                || (otmp.otyp == BAG_OF_TRICKS && otmp.dknown
+                    && objects[otmp.otyp].oc_name_known))
+                continue;
+            if (!n_conts++)
+                hands_available = u_handsy(); /* might issue message */
+            /* container-to-container tip requires free hands;
+               exclude container as possible target when known to be locked */
+            exclude_it = (!hands_available || (otmp.olocked && otmp.lknown) ? 1 : 0);
+            if (looppass == 0) {
+                if (!exclude_it)
+                    count_tiptargets++;
+            } else {
+                struct_assign(any, cg.zeroany);
+                any.a_obj = !exclude_it ? otmp : null;
+                sprintf(buf, _("%s%s"), !exclude_it ? _("") : _("    "), doname(otmp));
+                tmpglyph = obj_to_glyph(otmp, rn2_on_display_rng);
+                map_glyphinfo(0, 0, tmpglyph, 0, tmpglyphinfo);
+                add_menu(win, tmpglyphinfo, any,
+                         !exclude_it ? otmp.invlet : 0, 0, ATR_NONE, clr,
+                         buf, MENU_ITEMFLAGS_NONE);
+            }
+        }
     }
+    if (!skip_targetmenu) {
+        sprintf(buf, _("Where to tip the contents of %s"), doname(box));
+        end_menu()(win, buf);
+        n = select_menu(win, PICK_ONE, pick_list);
+        destroy_nhwindow()(win);
 
-    sprintf(buf, _("Where to tip the contents of %s"), doname(box));
-    end_menu()(win, buf);
-    n = select_menu(win, PICK_ONE, pick_list);
-    destroy_nhwindow()(win);
-
-    otmp = null;
-    if (pick_list[0]) {
-        otmp = ptr_add(pick_list[0], 0).item.a_obj;
-        /* PICK_ONE with a preselected item might return 2;
-           if so, choose the one that wasn't preselected */
-        if (n > 1 && otmp == dummyobj)
-            otmp = ptr_add(pick_list[0], 1).item.a_obj;
-        if (otmp == dummyobj)
-            otmp = null;
-        free(addr_of(pick_list[0]));
+        otmp = null;
+        if (pick_list[0]) {
+            otmp = ptr_add(pick_list[0], 0).item.a_obj;
+            /* PICK_ONE with a preselected item might return 2;
+               if so, choose the one that wasn't preselected */
+            if (n > 1 && otmp == dummyobj)
+                otmp = ptr_add(pick_list[0], 1).item.a_obj;
+            if (otmp == dummyobj)
+                otmp = null;
+            free(addr_of(pick_list[0]));
+        }
+    } else {
+        otmp = null;
+        n = 0;  /* don't flag as having been cancelled */
     }
     chars[cancelled] = (+(n == -1));
     return otmp;
@@ -3857,6 +3943,7 @@ function tipcontainer_checks(
     } else if (!allowempty && !Has_contents(box)) {
         box.cknown = 1;
         pline(_("%s is empty."), upstart(thesimpleoname(box)));
+        ext_object_used(box, _("loot")); /* extension hook object_used loot (API.md §3), js/ext/host.js; answer ignored */
         return TIPCHECK_EMPTY;
     }
 
@@ -3903,6 +3990,7 @@ import {
 import { PM_CLERIC, PM_HOUSECAT, PM_ICE_TROLL, PM_STONE_GOLEM } from "./monsters.h.js";
 import {
     LOST_DROPPED, LOST_EXPLODING, LOST_STOLEN, LOST_THROWN, OBJ_CONTAINED, OBJ_FLOOR, OBJ_MINVENT,
+    OBJ_DELETED, OBJ_FREE,
     struct_obj,
 } from "./obj.h.js";
 import {
@@ -3944,6 +4032,7 @@ import { assert, free, sprintf, strcat, strchr, strcmp, strcpy, strncmp } from "
 import {
     init_list, init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import { ext_fixed, ext_holds_nothing, ext_object_used, ext_pickup } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, ptr_add, ptr_to, ref_of, struct_assign, view_of } from "../rt/struct.js";
 import { alloc } from "./alloc.js";
@@ -3975,8 +4064,9 @@ import {
 import { strkitten, upstart } from "./hacklib.js";
 import {
     addinv, askchain, carrying, consume_obj_charge, count_buc, count_unpaid, currency, dfeature_at,
+    check_for_puzzling_nonmerge,
     display_inventory, feel_cockatrice, freeinv, g_at, getobj, hold_another_object, is_worn,
-    let_to_name, look_here, merge_choice, nxtobj, obj_here, prinv, sobj_at, sortloot, tally_BUCX,
+    let_to_name, look_here, merge_choice, nxtobj, prinv, sobj_at, sortloot, tally_BUCX,
     unsortloot, update_inventory, useup, useupf, will_feel_cockatrice,
 } from "./invent.js";
 import { obj_is_burning } from "./light.js";
@@ -3995,6 +4085,7 @@ import { objects } from "./objects.js";
 import {
     Doname2, The, Tobjnam, Yname2, Ysimple_name2, an, ansimpleoname, corpse_xname, doname,
     doname_with_price, killer_xname, makesingular, otense, safe_qbuf, the, thesimpleoname, vtense,
+    doname_with_price_and_cgender,
     xname, yname, ysimple_name,
 } from "./objnam.js";
 import { self_lookat, waterbody_name } from "./pager.js";

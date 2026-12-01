@@ -1,4 +1,4 @@
-/* NetHack 5.0	wield.c	$NHDT-Date: 1707525193 2024/02/10 00:33:13 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.110 $ */
+/* $NHDT-Header: NetHack 5.0 wield.c 2026/06/20_22:26:43 NetHack-5.0:1.126 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2009. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -238,8 +238,13 @@ function ready_weapon(wep$) { /* int */
 
             if ((this_shkp = shop_keeper(inside_shop(u.ux, u.uy)))
                 != null) {
-                pline(_("%s says \"You be careful with my %s!\""),
-                      shkname(this_shkp), xname(wep[0]));
+                /* check msound because we don't have access to muteshk() */
+                if (!Deaf() && this_shkp.data.msound > MS_ANIMAL)
+                    pline(_("%s %s \"You be careful with my %s!\""),
+                          shkname(this_shkp), says(), xname(wep[0]));
+                else
+                    pline(_("%s looks apprehensive about your wielding %s %s."),
+                          shkname(this_shkp), mhis(this_shkp), xname(wep[0]));
             }
         }
     }
@@ -1031,6 +1036,7 @@ import {
 } from "./hack.h.js";
 import { makeknown, plur, ynq } from "./hack.h.macros.js";
 import { cantwield, could_twoweap, humanoid, touch_petrifies } from "./mondata.h.macros.js";
+import { MS_ANIMAL } from "./monflag.h.js";
 import { struct_obj } from "./obj.h.js";
 import {
     ONAME, ammo_and_launcher, bimanual, has_oname, is_ammo, is_elven_weapon, is_launcher,
@@ -1042,7 +1048,9 @@ import {
 } from "./objects.h.js";
 import { W_ACCESSORY, W_ARMOR, W_QUIVER, W_SADDLE, W_SWAPWEP, W_WEP } from "./prop.h.js";
 import { URIGHTY, Upolyd } from "./you.h.macros.js";
+import { mhis } from "./you.h.macros.js";
 import { Blind, Glib, Hallucination, Stone_resistance } from "./youprop.h.macros.js";
+import { Deaf } from "./youprop.h.macros.js";
 import { char, ord, sizeof_string, unsigned } from "../rt/ctypes.js";
 import { stack_frame, stack_pop } from "../rt/heap.js";
 import { or64 } from "../rt/int64.js";
@@ -1077,6 +1085,7 @@ import { body_part } from "./polyself.js";
 import { strange_feeling } from "./potion.js";
 import { rn2, rnd } from "./rnd.js";
 import { Shk_Your, alter_cost, inside_shop, shop_keeper } from "./shk.js";
+import { says } from "./shk.js";
 import { shkname } from "./shknam.js";
 import { begin_burn, end_burn } from "./timeout.js";
 import { instapetrify } from "./trap.js";

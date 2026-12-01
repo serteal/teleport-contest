@@ -1,4 +1,4 @@
-/* NetHack 5.0	sfstruct.c	$NHDT-Date: 1606765215 2020/11/30 19:40:15 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.4 $ */
+/* $NHDT-Header: NetHack 5.0 sfstruct.c 2026/06/20_16:31:06 NetHack-5.0:1.33 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2025. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -91,7 +91,6 @@ export const historical_sfo_procs = static_struct("historical_sfo_procs", struct
         sf_version_info: historical_sfo_version_info,
         sf_you: historical_sfo_you,
         sf_any: historical_sfo_any,
-
         sf_aligntyp: historical_sfo_aligntyp,
         sf_boolean: historical_sfo_boolean,
         sf_coordxy: historical_sfo_coordxy,
@@ -209,6 +208,7 @@ export const restoreinfo = static_struct("restoreinfo", struct_restore_info, {
 });
 
 export const MAXFD = 5;
+
 const NOFLG = 0; const NOSLOT = 1;
 const bw_sticky = static_array("bw_sticky", int, MAXFD, [-1,-1,-1,-1,-1]);
 const bw_buffered = static_array("bw_buffered", int, MAXFD, [0,0,0,0,0]);
@@ -291,7 +291,8 @@ export function bufon(fd) { /* void */
         if (bw_buffered[idx])
             panic(_("buffering already enabled"));
         if (!bw_FILE[idx]) {
-            if ((bw_FILE[idx] = fdopen(fd, _("w"))) == null)
+            /* "b": MiNTlib defaults stdio to text mode (LF -> CRLF) */
+            if ((bw_FILE[idx] = fdopen(fd, _("wb"))) == null)
                 panic(_("buffering of file %d failed"), fd);
         }
         bw_buffered[idx] = +(bw_FILE[idx] != null);
@@ -595,66 +596,66 @@ export function historical_sfi_you(nhfp, d_you, myname) { /* void */ if (nhfp.eo
 // sfmacros.h:51
 export function historical_sfo_any(nhfp, d_any, myname) { /* void */ norm_ptrs_any(d_any); bwrite(nhfp.fd, addr_of(d_any), sizeof(struct_any)); }
 export function historical_sfi_any(nhfp, d_any, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_any), sizeof(struct_any)); norm_ptrs_any(d_any); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:53
+// sfmacros.h:57
 export function historical_sfo_aligntyp(nhfp, d_aligntyp, myname) { /* void */ bwrite(nhfp.fd, d_aligntyp, sizeof(schar)); }
 export function historical_sfi_aligntyp(nhfp, d_aligntyp, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, d_aligntyp, sizeof(schar)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:54
+// sfmacros.h:58
 export function historical_sfo_boolean(nhfp, d_boolean, myname) { /* void */ bwrite(nhfp.fd, d_boolean, sizeof(schar)); }
 export function historical_sfi_boolean(nhfp, d_boolean, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, d_boolean, sizeof(schar)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:55
+// sfmacros.h:59
 export function historical_sfo_coordxy(nhfp, d_coordxy, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_coordxy), sizeof(short)); }
 export function historical_sfi_coordxy(nhfp, d_coordxy, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_coordxy), sizeof(short)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:57
+// sfmacros.h:61
 export function historical_sfo_int(nhfp, d_int, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_int), sizeof(int)); }
 export function historical_sfi_int(nhfp, d_int, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_int), sizeof(int)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:58
+// sfmacros.h:62
 export function historical_sfo_int16(nhfp, d_int16, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_int16), sizeof(short)); }
 export function historical_sfi_int16(nhfp, d_int16, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_int16), sizeof(short)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:59
+// sfmacros.h:63
 export function historical_sfo_int32(nhfp, d_int32, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_int32), sizeof(int)); }
 export function historical_sfi_int32(nhfp, d_int32, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_int32), sizeof(int)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:60
+// sfmacros.h:64
 export function historical_sfo_int64(nhfp, d_int64, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_int64), sizeof(int64_t)); }
 export function historical_sfi_int64(nhfp, d_int64, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_int64), sizeof(int64_t)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:61
+// sfmacros.h:65
 export function historical_sfo_long(nhfp, d_long, myname) { /* void */ norm_ptrs_long(d_long); bwrite(nhfp.fd, addr_of(d_long), sizeof(long)); }
 export function historical_sfi_long(nhfp, d_long, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_long), sizeof(long)); norm_ptrs_long(d_long); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:62
+// sfmacros.h:66
 export function historical_sfo_schar(nhfp, d_schar, myname) { /* void */ bwrite(nhfp.fd, d_schar, sizeof(schar)); }
 export function historical_sfi_schar(nhfp, d_schar, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, d_schar, sizeof(schar)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:63
+// sfmacros.h:67
 export function historical_sfo_short(nhfp, d_short, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_short), sizeof(short)); }
 export function historical_sfi_short(nhfp, d_short, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_short), sizeof(short)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:64
+// sfmacros.h:68
 export function historical_sfo_size_t(nhfp, d_size_t, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_size_t), sizeof(unsigned)); }
 export function historical_sfi_size_t(nhfp, d_size_t, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_size_t), sizeof(unsigned)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:65
+// sfmacros.h:69
 export function historical_sfo_time_t(nhfp, d_time_t, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_time_t), sizeof(long)); }
 export function historical_sfi_time_t(nhfp, d_time_t, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_time_t), sizeof(long)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:66
+// sfmacros.h:70
 export function historical_sfo_uchar(nhfp, d_uchar, myname) { /* void */ bwrite(nhfp.fd, d_uchar, sizeof(uchar)); }
 export function historical_sfi_uchar(nhfp, d_uchar, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, d_uchar, sizeof(uchar)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:67
+// sfmacros.h:71
 export function historical_sfo_uint16(nhfp, d_uint16, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_uint16), sizeof(ushort)); }
 export function historical_sfi_uint16(nhfp, d_uint16, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_uint16), sizeof(ushort)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:68
+// sfmacros.h:72
 export function historical_sfo_uint32(nhfp, d_uint32, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_uint32), sizeof(unsigned)); }
 export function historical_sfi_uint32(nhfp, d_uint32, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_uint32), sizeof(unsigned)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:69
+// sfmacros.h:73
 export function historical_sfo_uint64(nhfp, d_uint64, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_uint64), sizeof(uint64_t)); }
 export function historical_sfi_uint64(nhfp, d_uint64, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_uint64), sizeof(uint64_t)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:70
+// sfmacros.h:74
 export function historical_sfo_ulong(nhfp, d_ulong, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_ulong), sizeof(ulong)); }
 export function historical_sfi_ulong(nhfp, d_ulong, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_ulong), sizeof(ulong)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:71
+// sfmacros.h:75
 export function historical_sfo_unsigned(nhfp, d_unsigned, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_unsigned), sizeof(unsigned)); }
 export function historical_sfi_unsigned(nhfp, d_unsigned, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_unsigned), sizeof(unsigned)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:72
+// sfmacros.h:76
 export function historical_sfo_ushort(nhfp, d_ushort, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_ushort), sizeof(ushort)); }
 export function historical_sfi_ushort(nhfp, d_ushort, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_ushort), sizeof(ushort)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:73
+// sfmacros.h:77
 export function historical_sfo_xint16(nhfp, d_xint16, myname) { /* void */ bwrite(nhfp.fd, addr_of(d_xint16), sizeof(short)); }
 export function historical_sfi_xint16(nhfp, d_xint16, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, addr_of(d_xint16), sizeof(short)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }
-// sfmacros.h:74
+// sfmacros.h:78
 export function historical_sfo_xint8(nhfp, d_xint8, myname) { /* void */ bwrite(nhfp.fd, d_xint8, sizeof(schar)); }
 export function historical_sfi_xint8(nhfp, d_xint8, myname) { /* void */ if (nhfp.eof) { sfstruct_read_error(); } mread(nhfp.fd, d_xint8, sizeof(schar)); if ((restoreinfo.mread_flags == -1)) nhfp.eof = TRUE; }

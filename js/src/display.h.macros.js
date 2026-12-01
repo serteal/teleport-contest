@@ -1,4 +1,4 @@
-/* NetHack 5.0	display.h	$NHDT-Date: 1725653008 2024/09/06 20:03:28 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.106 $ */
+/* $NHDT-Header: NetHack 5.0 display.h 2026/06/20_22:26:43 NetHack-5.0:1.120 $ */
 /* Copyright (c) Dean Luick, with acknowledgements to Kevin Darcy */
 /* and Dave Cohrs, 1990.                                          */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -212,16 +212,16 @@ export function display_self() { return show_glyph(u.ux, u.uy, ((u.usteed && mon
             : monnum_to_glyph(int(gy.youmonst.mappearance), Ugender())))); }
 
 export function warning_to_glyph(mwarnlev) { return (mwarnlev + GLYPH_WARNING_OFF); }
-export function mon_to_glyph(mon, rng) { return ((Hallucination() ? random_monster(rng) : monsndx(mon.data))
+export function mon_to_glyph(mon, rng) { return (ext_pm_like((Hallucination() ? random_monster(rng) : monsndx(mon.data)))
      + ((mon.female == 0) ?  GLYPH_MON_MALE_OFF : GLYPH_MON_FEM_OFF)); }
 
-export function detected_mon_to_glyph(mon, rng) { return ((Hallucination() ? random_monster(rng) : monsndx(mon.data))
+export function detected_mon_to_glyph(mon, rng) { return (ext_pm_like((Hallucination() ? random_monster(rng) : monsndx(mon.data)))
      + ((mon.female == 0) ?  GLYPH_DETECT_MALE_OFF : GLYPH_DETECT_FEM_OFF)); }
 
-export function ridden_mon_to_glyph(mon, rng) { return ((Hallucination() ? random_monster(rng) : monsndx(mon.data))
+export function ridden_mon_to_glyph(mon, rng) { return (ext_pm_like((Hallucination() ? random_monster(rng) : monsndx(mon.data)))
      + ((mon.female == 0) ?  GLYPH_RIDDEN_MALE_OFF : GLYPH_RIDDEN_FEM_OFF)); }
 
-export function pet_to_glyph(mon, rng) { return ((Hallucination() ? random_monster(rng) : monsndx(mon.data))
+export function pet_to_glyph(mon, rng) { return (ext_pm_like((Hallucination() ? random_monster(rng) : monsndx(mon.data)))
      + ((mon.female == 0) ? GLYPH_PET_MALE_OFF : GLYPH_PET_FEM_OFF)); }
 
 /* treat unaligned as the default instead of explicitly checking for it;
@@ -284,14 +284,17 @@ export function engraving_to_glyph(ep) { return cmap_to_glyph(engraving_to_defsy
 
 /* Not affected by hallucination.  Gives a generic body for CORPSE */
 /* MRKR: ...and the generic statue */
-export function objnum_to_glyph(onum) { return (onum + GLYPH_OBJ_OFF); }
-export function monnum_to_glyph(mnum, gnd) { return (mnum + ((gnd == MALE) ? GLYPH_MON_MALE_OFF
+/* a module type is drawn as the type it is like (API.md §2, Types made like a native one): ext_pm_like (monst.c), ext_otyp_like (objects.c) */
+export function glyph_pm(mnum) { return ext_pm_like(mnum); }
+export function glyph_otyp(otyp) { return ext_otyp_like(otyp); }
+export function objnum_to_glyph(onum) { return (glyph_otyp(onum) + GLYPH_OBJ_OFF); }
+export function monnum_to_glyph(mnum, gnd) { return (glyph_pm(mnum) + ((gnd == MALE) ? GLYPH_MON_MALE_OFF
                                      : GLYPH_MON_FEM_OFF)); }
 
-export function detected_monnum_to_glyph(mnum, gnd) { return (mnum + ((gnd == MALE) ? GLYPH_DETECT_MALE_OFF
+export function detected_monnum_to_glyph(mnum, gnd) { return (glyph_pm(mnum) + ((gnd == MALE) ? GLYPH_DETECT_MALE_OFF
                                      : GLYPH_DETECT_FEM_OFF)); }
 
-export function petnum_to_glyph(mnum, gnd) { return (mnum + ((gnd == MALE) ? GLYPH_PET_MALE_OFF
+export function petnum_to_glyph(mnum, gnd) { return (glyph_pm(mnum) + ((gnd == MALE) ? GLYPH_PET_MALE_OFF
                                      : GLYPH_PET_FEM_OFF)); }
 
 /* The hero's glyph when seen as a monster.
@@ -471,7 +474,7 @@ export function glyph_is_generic_object(glyph) { return +(glyph_is_normal_generi
      || glyph_is_piletop_generic_obj(glyph)); }
 
 export function glyph_is_normal_piletop_obj(glyph) { return +(glyph == GLYPH_OBJ_PILETOP_OFF
-     || (glyph > GLYPH_OBJ_PILETOP_OFF + FIRST_OBJECT - 1
+     || (glyph >= GLYPH_OBJ_PILETOP_OFF + FIRST_OBJECT - 1
          && glyph < (GLYPH_OBJ_PILETOP_OFF + NUM_OBJECTS))); }
 
 export function glyph_is_normal_object(glyph) { return +(glyph == GLYPH_OBJ_OFF
@@ -519,13 +522,13 @@ export function random_obj_to_glyph(rng) { return ((int(go.otg_temp = random_obj
          ? (random_monster(rng) + GLYPH_BODY_OFF)
          : (go.otg_temp + GLYPH_OBJ_OFF)); }
 
-export function corpse_to_glyph(obj) { return (obj.corpsenm
+export function corpse_to_glyph(obj) { return (glyph_pm(obj.corpsenm)
           + (obj_is_piletop(obj) ? GLYPH_BODY_PILETOP_OFF : GLYPH_BODY_OFF)); }
 
 export function generic_obj_to_glyph(obj) { return (obj.oclass
             + (obj_is_piletop(obj) ? GLYPH_OBJ_PILETOP_OFF : GLYPH_OBJ_OFF)); }
 
-export function normal_obj_to_glyph(obj) { return (obj.otyp
+export function normal_obj_to_glyph(obj) { return (glyph_otyp(obj.otyp)
             + (obj_is_piletop(obj) ? GLYPH_OBJ_PILETOP_OFF : GLYPH_OBJ_OFF)); }
 
 /* MRKR: Statues now have glyphs corresponding to the monster they    */
@@ -534,7 +537,7 @@ export function normal_obj_to_glyph(obj) { return (obj.otyp
 export function statue_to_glyph(obj, rng) { return (Hallucination()
      ? (random_monster(rng)
         + ((!rng(2)) ? GLYPH_MON_MALE_OFF : GLYPH_MON_FEM_OFF))
-     : (obj.corpsenm
+     : (glyph_pm(obj.corpsenm)
         + (((obj.spe & CORPSTAT_GENDER) == CORPSTAT_FEMALE)
            ? (obj_is_piletop(obj)
               ? GLYPH_STATUE_FEM_PILETOP_OFF
@@ -606,5 +609,7 @@ import { is_pool } from "./dbridge.js";
 import { flags, go, gu, gy, svc, svl, u } from "./decl.js";
 import { canseemon, mon_visible, sensemon, show_glyph } from "./display.js";
 import { In_hell, In_mines } from "./dungeon.js";
+import { ext_pm_like } from "./monst.js";
+import { ext_otyp_like } from "./objects.js";
 import { rn2_on_display_rng } from "./rnd.js";
 import { worm_known } from "./worm.js";

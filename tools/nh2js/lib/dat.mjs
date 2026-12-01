@@ -12,6 +12,8 @@
 // (\\, \`, \xNN: the string has one char per byte).
 // js/dat/index.js exports dataFiles(): [["/name", text], ...] in name order. The game gets a Lua
 // file with its comment-only lines empty (as it always has: the lines are listed in index.js).
+// A Lua comment line carrying a version-control stamp ($NHDT-Header ...) is written empty in the
+// module too: the game never sees it, and the stamp changes with every upstream commit.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -84,10 +86,19 @@ export function datText(name, bytes) {
 
 // the template literal of a file's bytes: String.raw when the text can be written as it is
 const HOST = /\b(process\s*\.|(?:require|eval|Function)\s*\()/;
-function templateOf(bytes) {
-  const t = Buffer.from(bytes).toString("latin1");
-  const raw = !/[^\t\n\x20-\x7e]|`|\$\{/.test(t) && !HOST.test(t) && !t.endsWith("\\");
-  return raw ? "String.raw`" + t + "`" : "`" + templateBody(bytes) + "`";
+const rawable = (t) => !/[^\t\n\x20-\x7e]|`|\$\{/.test(t) && !HOST.test(t) && !t.endsWith("\\");
+function templateOf(bytes, shown = bytes) {
+  const t = Buffer.from(shown).toString("latin1");
+  const raw = rawable(Buffer.from(bytes).toString("latin1")) && rawable(t);
+  return raw ? "String.raw`" + t + "`" : "`" + templateBody(shown) + "`";
+}
+
+// the bytes written to the module: a Lua file's stamped comment lines (of `lines`) empty
+function shownBytes(bytes, lines) {
+  if (!lines.length) return bytes;
+  const l = Buffer.from(bytes).toString("latin1").split("\n");
+  for (const i of lines) if (l[i].includes("$NHDT-")) l[i] = "";
+  return Buffer.from(l.join("\n"), "latin1");
 }
 
 // a JS name for a data file: "Arc-fila.lua" -> Arc_fila_lua
@@ -111,10 +122,10 @@ export function emitDat(srcDir, outDir) {
   const used = new Set(["blank", "files", "dataFiles"]), rows = [];
   for (const n of names) {
     const bytes = fs.readFileSync(path.join(dat, n));
-    fs.writeFileSync(path.join(dir, `${n}.js`), `export default ${templateOf(bytes)};\n`, "latin1");
+    const cl = n.endsWith(".lua") ? [...luaCommentLines(bytes)].sort((x, y) => x - y) : [];
+    fs.writeFileSync(path.join(dir, `${n}.js`), `export default ${templateOf(bytes, shownBytes(bytes, cl))};\n`, "latin1");
     const b = bindingName(n, used);
     index.push(`import ${b} from "./${n}.js";`);
-    const cl = n.endsWith(".lua") ? [...luaCommentLines(bytes)].sort((x, y) => x - y) : [];
     rows.push(cl.length ? `    ["/${n}", blank(${b}, [${cl.join(", ")}])],` : `    ["/${n}", ${b}],`);
   }
   index.push("",

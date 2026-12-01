@@ -1,4 +1,4 @@
-/* NetHack 5.0	wizcmds.c	$NHDT-Date: 1736530208 2025/01/10 09:30:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.21 $ */
+/* $NHDT-Header: NetHack 5.0 wizcmds.c 2026/06/20_16:31:14 NetHack-5.0:1.41 $ */
 /*-Copyright (c) Robert Patrick Rankin, 2024. */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -65,7 +65,9 @@ function makemap_unmakemon(mtmp, migratory) { /* void */
            monsters won't get out of sync; it is not on the map but
            mongone() -> m_detach() -> mon_leaving_level() copes with that */
         mtmp.mstate = or64(mtmp.mstate, MON_OFFMAP);
-        mtmp.mstate = and64(mtmp.mstate, ~(MON_MIGRATING | MON_LIMBO | MON_ENDGAME_MIGR));
+        mtmp.mstate = and64(mtmp.mstate, ~(MON_MIGRATING | MON_LIMBO | MON_ENDGAME_MIGR
+                          | TERRAIN_FALLOUT_MASK));
+        /* FIXME: will post-5.0.0 MON_PARKED need to be dealt with here? */
         mtmp.nmon = fmon();
         svl.level.monlist = mtmp;
     }
@@ -436,12 +438,15 @@ export function wiz_telekinesis() { /* int */
     let ans = 0;
     let cc = stack_struct(struct_nhcoord);
     let mtmp = null;
+    let nhjs_loop = init_list(stack_array(int, 1), []); /* resume point: iterations */
 
     cc.x = u.ux;
     cc.y = u.uy;
 
     pline(_("Pick a monster to hurtle."));
     do {
+        /* loop resume point 2 (js/phase2/loop-resume.js); no locals to restore */
+        nhjs_loop_top(2, nhjs_loop);
         ans = getpos(cc, TRUE, _("a monster"));
         if (ans < 0 || cc.x < 1)
             return ECMD_CANCEL;
@@ -814,6 +819,7 @@ export function wiz_smell() { /* int */
     let ans, glyph;
     let cc = stack_struct(struct_nhcoord); /* screen pos to sniff */
     let is_you;
+    let nhjs_loop = init_list(stack_array(int, 1), []); /* resume point: iterations */
 
     cc.x = u.ux;
     cc.y = u.uy;
@@ -824,6 +830,8 @@ export function wiz_smell() { /* int */
 
     You(_("can move the cursor to a monster that you want to smell."));
     do {
+        /* loop resume point 3 (js/phase2/loop-resume.js); no locals to restore */
+        nhjs_loop_top(3, nhjs_loop);
         pline(_("Pick a monster to smell."));
         ans = getpos(cc, TRUE, _("a monster"));
         if (ans < 0 || cc.x < 0) {
@@ -1828,9 +1836,11 @@ export function wiz_custom() { /* int */
 
         win = create_nhwindow()(NHW_MENU);
         start_menu()(win, MENU_BEHAVE_STANDARD);
-        add_menu_heading(win,
-                         _("    glyph  glyph identifier                        " +
-                         "     sym   clr customcolor unicode utf8"));
+        let heading = iflags.menu_tab_sep
+                        ? _("glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8")
+                        : _("    glyph  glyph identifier                        " +
+                          "     sym   clr customcolor unicode utf8");
+        add_menu_heading(win, heading);
         sprintf(bufa, _("%s: colorcount=%lld %s"), wizcustom, iflags.colorcount, gs.symset[PRIMARYSET].name ? gs.symset[PRIMARYSET].name
                                           : _("default"))
 
@@ -1862,10 +1872,8 @@ export function wizcustom_callback(win, glyphnum, id) { /* void */
     const $frame = stack_frame(); try {
     let cgm;
     let clr = NO_COLOR;
-    let buf = stack_array(char, BUFSZ), bufa = stack_array(char, BUFSZ), bufb = stack_array(char, BUFSZ), bufc = stack_array(char, BUFSZ), bufd = stack_array(char, BUFSZ),
-        bufu = stack_array(char, BUFSZ);
+    let buf = stack_array(char, BUFSZ), bufa = stack_array(char, BUFSZ), bufb = stack_array(char, BUFSZ), bufc = stack_array(char, BUFSZ), bufu = stack_array(char, BUFSZ);
     let any = stack_struct(struct_any);
-    let cp;
 
     if (win && id) {
         cgm = glyphmap[glyphnum];
@@ -1874,24 +1882,35 @@ export function wizcustom_callback(win, glyphnum, id) { /* void */
             cgm.u ||
 
             cgm.customcolor != 0) {
-            sprintf(bufa, _("[%04d] %-44s"), glyphnum, id);
-            sprintf(bufb, _("'\\%03d' %02d"), uchars[gs.showsyms + cgm.sym.symidx], cgm.sym.color)
+            if (iflags.menu_tab_sep) {
+                sprintf(bufa, _("[%04d]\t%s\t"), glyphnum, id);
+                sprintf(bufb, _("'\\%03d'\t%02d\t"), uchars[gs.showsyms + cgm.sym.symidx], cgm.sym.color)
 ;
-            sprintf(bufc, _("%011llx"), cgm.customcolor);
+                sprintf(bufc, _("%011llx\t"), cgm.customcolor);
+            } else {
+                sprintf(bufa, _("[%04d] %-45s"), glyphnum, id);
+                sprintf(bufb, _("'\\%03d' %02d "), uchars[gs.showsyms + cgm.sym.symidx], cgm.sym.color)
+;
+                sprintf(bufc, _("%011llx "), cgm.customcolor);
+            }
             chars[bufu + 0] = ord('\0');
 
             if (cgm.u && cgm.u.utf8str) {
+                let cp;
+                let sep = iflags.menu_tab_sep ? ord('\t') : ord(' ');
                 sprintf(bufu, _("U+%04llx"), cgm.u.utf32ch);
                 cp = cgm.u.utf8str;
                 while (uchars[cp]) {
-                    sprintf(bufd, _(" <%d>"), (uchars[cp]));
+                    let bufd = stack_array(char, BUFSZ);
+                    sprintf(bufd, _("%c<%d>"), sep, (uchars[cp]));
                     strcat(bufu, bufd);
                     cp++;
+                    sep = ord(' ');
                 }
             }
 
             any.a_int = glyphnum + 1; /* avoid 0 */
-            Snprintf(buf, sizeof(array_of(char, BUFSZ)), _("%s %s %s %s"), bufa, bufb, bufc, bufu);
+            Snprintf(buf, sizeof(array_of(char, BUFSZ)), _("%s%s%s%s"), bufa, bufb, bufc, bufu);
             add_menu(win, nul_glyphinfo, any, 0, 0, ATR_NONE, clr, buf,
                      MENU_ITEMFLAGS_NONE);
         }
@@ -1936,6 +1955,7 @@ import { AD_PHYS } from "./monattk.h.js";
 import { monsndx, nonliving } from "./mondata.h.macros.js";
 import { G_EXTINCT, G_UNIQ, NEUTRAL } from "./monflag.h.js";
 import { MON_ENDGAME_MIGR, MON_LIMBO, MON_MIGRATING, MON_OFFMAP, struct_monst } from "./monst.h.js";
+import { TERRAIN_FALLOUT_MASK } from "./monst.h.js";
 import { DEADMONSTER } from "./monst.h.macros.js";
 import { NUMMONS, PM_GRID_BUG, PM_SAMURAI } from "./monsters.h.js";
 import {
@@ -2052,3 +2072,4 @@ import {
 import { size_wseg } from "./worm.js";
 import { check_wornmask_slots } from "./worn.js";
 import { makewish } from "./zap.js";
+import { nhjs_loop_top } from "../sys/c2js/nhjs_tty_api.js";

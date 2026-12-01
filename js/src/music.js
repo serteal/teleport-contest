@@ -1,4 +1,4 @@
-/* NetHack 5.0	music.c	$NHDT-Date: 1736530208 2025/01/10 09:30:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.120 $ */
+/* $NHDT-Header: NetHack 5.0 music.c 2026/06/20_22:26:43 NetHack-5.0:1.128 $ */
 /*      Copyright (c) 1989 by Jean-Christophe Collet */
 /* NetHack may be freely redistributed.  See license for details. */
 

@@ -1,4 +1,4 @@
-/* NetHack 5.0	hack.h	$NHDT-Date: 1736530208 2025/01/10 09:30:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.266 $ */
+/* $NHDT-Header: NetHack 5.0 hack.h 2026/10/27_11:20:36 NetHack-5.0:1.309 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Pasi Kallinen, 2017. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -24,6 +24,7 @@ export const CXN_NO_PFX = 2;
 export const CXN_PFX_THE = 4;
 export const CXN_ARTICLE = 8;
 export const CXN_NOCORPSE = 16;
+export const CXN_ADDGNDR = 32;
 
 /* number of turns it takes for vault guard to show up */
 export const VAULT_GUARD_TIME = 30;
@@ -579,6 +580,12 @@ export const MSGTYP_STOP = 3;
 /* bitmask for callers of hide_unhide_msgtypes() */
 export const MSGTYP_MASK_REP_SHOW = ((1 << MSGTYP_NOREP) | (1 << MSGTYP_NOSHOW));
 
+    export const no_terrain_effects = 0x00000000;
+    /* these bit values must be beyond the MON_ ranges in monst.h
+       since they get set on mon->mstate */
+    export const nonflyer_vs_liquid = 0x10000000;
+    export const candrown_vs_liquid = 0x20000000;
+
 /* polyself flags */
 
     export const POLY_NOFLAGS = 0x00;
@@ -648,6 +655,7 @@ export const struct_sinfo = struct("struct_sinfo", {
     in_role_selection: int, /* role/race/&c selection menus in progress */
     in_getlin: int, /* inside interface getlin routine */
     in_sanity_check: int, /* for impossible() during sanity checking */
+    in_idlecheckpoint: int, /* an input timeout has triggered idlecheckpoint */
     config_error_ready: int, /* config_error_add is ready, available */
     beyond_savefile_load: int, /* set when past savefile loading */
     savefile_completed: int, /* savefile has completed writing */
@@ -669,6 +677,14 @@ export const struct_sinfo = struct("struct_sinfo", {
        we minimize #if conditionals for them to avoid unnecessary clutter */
     resize_pending: int, /* set by signal handler */
     getting_char: int, /* referenced during signal handling */
+});
+
+/* structure for current 'level_status'; not saved and restored */
+export const struct_levelstatus = struct("struct_levelstatus", {
+    making: int, /* makelevel has begun */
+    loading: int, /* level loading has begun */
+    shkready: int, /* shops ready */
+    ready: int, /* level is ready */
 });
 
 /* value of program_state.input_state, significant during readchar();
@@ -1142,9 +1158,10 @@ export const RANDOM_TIN = (-2);
 export const HEALTHY_TIN = (-3);
 
 /* Corpse aging */
-export const TAINT_AGE = (50);
-export const TROLL_REVIVE_CHANCE = 37;
+export const INEDIBLE_AGE = (50);
+export const TAINT_AGE = (100);
 export const ROT_AGE = (250);
+export const TROLL_REVIVE_CHANCE = 37;
 
 export const WAND_BACKFIRE_CHANCE = 100;
 export const WAND_WREST_CHANCE = 121;
@@ -1155,6 +1172,9 @@ export const MENU_TRADITIONAL = 0;
 export const MENU_COMBINATION = 1;
 export const MENU_FULL = 2;
 export const MENU_PARTIAL = 3;
+
+/* sizeof YYYYMMDDHHMMSS */
+export const NHDATELEN = 14;
 
 /* flags to control teleds() */
 export const TELEDS_NO_FLAGS = 0;

@@ -1,4 +1,4 @@
-/* NetHack 5.0	topl.c	$NHDT-Date: 1717967339 2024/06/09 21:08:59 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.89 $ */
+/* $NHDT-Header: NetHack 5.0 topl.c 2026/06/20_22:26:43 NetHack-5.0:1.96 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2009. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -230,10 +230,13 @@ export function update_topl(bp) { /* void */
 
     /* If there is room on the line, print message on same line */
     /* But messages like "You die..." deserve their own line */
+    /* Text shown by show_topl() isn't in gt.toplines, so don't append
+       to it; the length test below wouldn't count it */
     n0 = int(strlen(bp));
     if ((ttyDisplay.toplin == TOPLINE_NEED_MORE || skip)
-        && cw.cury == 0
-        && n0 + int(strlen(gt.toplines)) + 3 < CO() - 8 /* room for --More-- */
+        && cw.cury == 0 && chars[gt.toplines]
+        /* room for --More-- */
+        && n0 + int(strlen(gt.toplines)) + 3 < min(CO() - 8, TBUFSZ)
         && (notdied = strncmp(bp, _("You die"), 7)) != 0) {
         strcat(gt.toplines, _("  "));
         strcat(gt.toplines, bp);
@@ -677,6 +680,7 @@ import { CO } from "../../src/decl.h.macros.js";
 import { BUFSZ, FALSE, QBUFSZ, TBUFSZ, TRUE } from "../../src/global.h.js";
 import { C } from "../../src/global.h.macros.js";
 import { OVERRIDE_MSGTYPE, SUPPRESS_HISTORY } from "../../src/hack.h.js";
+import { min } from "../../src/hack.h.macros.js";
 import { AppendLongDigit } from "../../src/integer.h.macros.js";
 import {
     create_nhwindow, destroy_nhwindow, display_nhwindow, putstr,

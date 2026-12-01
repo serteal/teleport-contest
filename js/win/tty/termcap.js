@@ -1,4 +1,4 @@
-/* NetHack 5.0	termcap.c	$NHDT-Date: 1701946349 2023/12/07 10:52:29 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.60 $ */
+/* $NHDT-Header: NetHack 5.0 termcap.c 2026/06/20_16:31:40 NetHack-5.0:1.84 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Pasi Kallinen, 2018. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -12,6 +12,7 @@ export const tc_lcl_data = static_struct("tc_lcl_data", struct_tc_lcl_data, { tc
 const nh_VI = static_var("nh_VI", ptr_to(char), 0); /* cursor_invisible */
 const nh_VE = static_var("nh_VE", ptr_to(char), 0); /* cursor_normal */
 /*static char *nh_VS = (char *) 0;*/ /* cursor_visible (highlighted cursor) */
+
 const nh_Ic = static_var("nh_Ic", ptr_to(char), 0); /* initialize_color */
 
 const HO = static_var("HO", ptr_to(char)); const CL = static_var("CL", ptr_to(char)); const CE = static_var("CE", ptr_to(char)); const UP = static_var("UP", ptr_to(char)); const XD = static_var("XD", ptr_to(char)); const BC = static_var("BC", ptr_to(char)); const SO = static_var("SO", ptr_to(char)); const SE = static_var("SE", ptr_to(char)); const TI = static_var("TI", ptr_to(char)); const TE = static_var("TE", ptr_to(char));
@@ -455,14 +456,6 @@ function nomux_markers_enabled() { /* int */
 const nomux_seq = static_var("nomux_seq", int, 0);
 global_scalar("nomux_anim_id", int, 0);
 
-/* the capture buffer as it is laid out for long captures, see
-   nomux_ref_overflow_state() */
-export const NOMUX_REF_RAW_ACTIVE = 6144;
-export const NOMUX_REF_RAW_ROW = 6148;
-export const NOMUX_REF_RAW_COL = 6152;
-export const NOMUX_REF_STDOUT_BUF = 6448;
-export const NOMUX_REF_STDOUT_BUFSIZ = 1024;
-
 /* Emit a single in-band marker carrying the current rendered screen.
  * KIND distinguishes input boundaries from animation frames. */
 function nomux_emit_marker(kind) { /* void */
@@ -470,11 +463,7 @@ function nomux_emit_marker(kind) { /* void */
     let scr = nomux_capture_screen();
     let cx = stack_var(int), cy = stack_var(int);
     let scr_len = scr ? strlen(scr) : 0;
-    if (scr_len >= NOMUX_REF_RAW_ACTIVE)
-        nomux_ref_overflow_state(scr, scr_len);
     nomux_get_cursor(cx, cy);
-    if (scr_len > NOMUX_REF_STDOUT_BUF)
-        nomux_ref_overflow_payload(scr, scr_len, kind, cx[0], cy[0]);
     nhjs_tty_capture_boundary(kind, nomux_seq[0], nomux_anim_id, cx[0], cy[0], scr);
     if (getenv(_("NHJS_SUPPRESS_NOMUX_MARKERS")))
         return;
@@ -583,7 +572,12 @@ function nomux_sgr_fg(fg) { /* int */
     return 37;
 }
 
-const nomux_out = static_array("nomux_out", char, 24 * 80 * 32);
+/* Full-map colored captures can be much larger than a plain 24x80 screen:
+ * each cell may carry SGR and DEC graphics transitions.  Gehennom water/lava
+ * maps with dark-gray recoloring exceeded the old 24*256 buffer, corrupting
+ * subsequent OSC marker headers into the payload.  Budget 32 bytes/cell plus
+ * row separators/resets. */
+const nomux_out = static_array("nomux_out", char, (24 * 80 * 32) + (24 * 16) + 1);
 export function nomux_capture_screen() { /* char * */
     let p = nomux_out;
     let row, col, end, cur_fg, cur_attr;
@@ -662,6 +656,11 @@ export function nomux_capture_screen() { /* char * */
 const nomux_raw_active = static_var("nomux_raw_active", int, 0);
 const nomux_raw_row = static_var("nomux_raw_row", int, 0);
 const nomux_raw_col = static_var("nomux_raw_col", int, 0);
+/* Where raw output left the cursor when raw mode was last reset: the
+ * terminal cursor after the windows are gone and nothing else prints
+ * (the final capture after "Be seeing you..."). */
+const nomux_raw_last_row = static_var("nomux_raw_last_row", int, 0);
+const nomux_raw_last_col = static_var("nomux_raw_last_col", int, 0);
 
 export function nomux_enter_raw_mode() { /* void */
     nomux_raw_active[0] = 1;
@@ -671,6 +670,16 @@ export function nomux_enter_raw_mode() { /* void */
      * terminal returns to a blank main-screen state before the high-score
      * lines print. Mirror that by clearing the shadow. */
     nomux_clear_screen();
+}
+
+export function nomux_reset_raw_mode() { /* void */
+    if (nomux_raw_active[0]) {
+        nomux_raw_last_row[0] = nomux_raw_row[0];
+        nomux_raw_last_col[0] = nomux_raw_col[0];
+    }
+    nomux_raw_active[0] = 0;
+    nomux_raw_row[0] = 0;
+    nomux_raw_col[0] = 0;
 }
 
 function nomux_raw_putch(ch) { /* void */
@@ -746,84 +755,8 @@ export function nomux_get_cursor(cx, cy) { /* void */
         cy[0] = nomux_raw_row[0];
         return;
     }
-    cx[0] = ttyDisplay ? ttyDisplay.curx : 0;
-    cy[0] = ttyDisplay ? ttyDisplay.cury : 0;
-}
-
-/*
- * Long captures.  A capture is handled as if it were written into a
- * 6,144-byte buffer (nomux_out[24 * 256]) followed in memory by
- *   offset 6144  nomux_raw_active   6148  nomux_raw_row
- *          6152  nomux_raw_col      6448  stdout's buffer (BUFSIZ 1024)
- * (nothing in between is reached by a capture).  A capture that runs past
- * the end of the buffer overwrites them for the rest of the process: its
- * bytes and its terminating NUL replace the bytes of the three ints they
- * cover (little-endian).  Once nomux_raw_active is non-zero the cursor
- * comes from nomux_raw_col/nomux_raw_row and raw_print output goes on from
- * there without clearing the screen.  The marker is then written into
- * stdout's buffer with the start of the capture after it, so a capture
- * longer than 6,448 bytes carries them from that offset.
- * NHJS_UNBOUNDED_CAPTURE (interactive play) keeps the whole capture.
- */
-function nomux_ref_overflow_enabled() { /* int */
-    let cached = static_var("nomux_ref_overflow_enabled.cached", int, -1);
-
-    if (cached[0] < 0) {
-        let ev = getenv(_("NHJS_UNBOUNDED_CAPTURE"));
-
-        cached[0] = (ev && chars[ev] && chars[ev + 0] != ord('0')) ? 0 : 1;
-    }
-    return cached[0];
-}
-
-function nomux_ref_overlay(value, offset, scr, len) { /* int */
-    let u = unsigned(value);
-    let i;
-
-    for (i = 0; i < 4; i++) {
-        let at = unsigned(offset + unsigned(i));
-        let mask = unsigned(0xff << (8 * i));
-
-        if (at < len)
-            u = unsigned(unsigned(u & unsigned(~mask))
-                | unsigned(uchar((chars[scr + at])) << (8 * i)));
-        else if (at == len)
-            u = unsigned(u & unsigned(~mask));
-    }
-    return int(u);
-}
-
-function nomux_ref_overflow_state(scr, len) { /* void */
-    if (!nomux_ref_overflow_enabled())
-        return;
-    nomux_raw_active[0] = nomux_ref_overlay(nomux_raw_active[0],
-                                         NOMUX_REF_RAW_ACTIVE, scr, len);
-    nomux_raw_row[0] = nomux_ref_overlay(nomux_raw_row[0], NOMUX_REF_RAW_ROW,
-                                      scr, len);
-    nomux_raw_col[0] = nomux_ref_overlay(nomux_raw_col[0], NOMUX_REF_RAW_COL,
-                                      scr, len);
-}
-
-function nomux_ref_overflow_payload(scr, len, kind, cx,
-                           cy) { /* void */
-    const $frame = stack_frame(); try {
-    let hdr = stack_array(char, BUFSZ);
-    let n, i, end;
-
-    if (!nomux_ref_overflow_enabled())
-        return;
-    n = unsigned(snprintf(hdr, sizeof(array_of(char, BUFSZ)),
-                 _("\x1b]7777;KIND=%s;SEQ=%d;ANIM=%d;CX=%d;CY=%d;LEN=%zu\x07"),
-                 kind, nomux_seq[0], nomux_anim_id, cx, cy, len));
-    end = NOMUX_REF_STDOUT_BUF + NOMUX_REF_STDOUT_BUFSIZ;
-    if (end > len)
-        end = len;
-    for (i = NOMUX_REF_STDOUT_BUF; i < end; i++) {
-        let k = unsigned(i - NOMUX_REF_STDOUT_BUF);
-
-        chars[scr + i] = (k < n) ? chars[hdr + k] : chars[scr + unsigned(k - n)];
-    }
-    } finally { stack_pop($frame); }
+    cx[0] = ttyDisplay ? ttyDisplay.curx : nomux_raw_last_col[0];
+    cy[0] = ttyDisplay ? ttyDisplay.cury : nomux_raw_last_row[0];
 }
 
 export function xputs(s) { /* void */
@@ -859,6 +792,10 @@ export function term_clear_screen() { /* void */
         /* set remembered data to all spaces */
 
         nomux_clear_screen();
+        /* The game has taken the screen: raw output printed before the
+         * windows were up (configuration-file errors) is over, and the
+         * cursor is the windows' again. */
+        nomux_reset_raw_mode();
 
         erase_tty_screen();
     }
@@ -1250,7 +1187,6 @@ export function term_curs_set(visibility) { /* void */
 /* #ifdef CHANGE_COLOR: not in this build */
 
 export const tcfmtstr = "\x1b[38;2;%lld;%lld;%lldm";
-
 export const tcfmtstr256 = "\x1b[38;5;%dm";
 
 function emit24bit(mcolor) { /* void */
@@ -1307,7 +1243,7 @@ import { global_scalar } from "../../rt/globals.js";
 import { chars, stack_frame, stack_pop } from "../../rt/heap.js";
 import { shr64 } from "../../rt/int64.js";
 import {
-    atoi, fflush, fprintf, free, fwrite, getenv, putchar, snprintf, sprintf, stdout, strcat, strcpy,
+    atoi, fflush, fprintf, free, fwrite, getenv, putchar, sprintf, stdout, strcat, strcpy,
     strlen, strncmp, strncpy, strstr,
 } from "../../rt/libc.js";
 import {

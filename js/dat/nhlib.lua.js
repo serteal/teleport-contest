@@ -1,4 +1,4 @@
-export default String.raw`-- NetHack nhlib.lua	$NHDT-Date: 1652196140 2022/05/10 15:22:20 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.4 $
+export default String.raw`
 --	Copyright (c) 2021 by Pasi Kallinen
 -- NetHack may be freely redistributed.  See license for details.
 -- compatibility shim
@@ -156,7 +156,15 @@ end
 -- return the (simple) table tbl converted into a string
 function table_stringify(tbl)
    local str = "";
-   for key, value in pairs(tbl) do
+
+
+   local keys = {};
+   for key in pairs(tbl) do
+      keys[#keys + 1] = key;
+   end
+   table.sort(keys, function(a, b) return tostring(a) < tostring(b) end);
+   for _, key in ipairs(keys) do
+      local value = tbl[key];
       local typ = type(value);
       if (typ == "table") then
          str = str .. "[\"" .. key .. "\"]=" .. table_stringify(value);

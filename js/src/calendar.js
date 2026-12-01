@@ -1,4 +1,4 @@
-/* NetHack 5.0	calendar.c	$NHDT-Date: 1706213796 2024/01/25 20:16:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.116 $ */
+/* $NHDT-Header: NetHack 5.0 calendar.c 2026/06/20_22:26:43 NetHack-5.0:1.5 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2007. */
 /* Copyright (c) Robert Patrick Rankin, 1991                      */
@@ -13,6 +13,18 @@
 export const NHJS_EST_OFFSET_SECONDS = (-5 * 60 * 60);
 export const NHJS_EDT_OFFSET_SECONDS = (-4 * 60 * 60);
 export const NHJS_MKTIME_ISDST = 1;
+
+/* the session's fixed offset (NHJS_TZ_OFFSET, config.tzOffset as
+   js/phase2/session.js sets it: the minutes to add to local time to obtain
+   UTC) as local time minus UTC in seconds, if it has one */
+function nhjs_fixed_offset(offset) { /* boolean */
+    let minutes = nh_getenv(_("NHJS_TZ_OFFSET"));
+
+    if (!minutes || !chars[minutes])
+        return FALSE;
+    offset[0] = -60 * atoi(minutes);
+    return TRUE;
+}
 
 function nhjs_leap_year(year) { /* int */
     return +(year % 4 == 0 && (year % 100 != 0 || year % 400 == 0));
@@ -167,16 +179,17 @@ function nhjs_fill_tm(t, year, month, day, hour,
 function nhjs_time_from_yyyymmddhhmmss(buf) { /* time_t */
     const $frame = stack_frame(); try {
     let year = stack_var(int), month = stack_var(int), day = stack_var(int), hour = stack_var(int), minute = stack_var(int), second = stack_var(int);
-    let offset;
+    let offset = stack_var(long);
 
     if (!nhjs_parse_yyyymmddhhmmss(buf, year, month, day, hour,
                                    minute, second))
         return 0;
-    offset = NHJS_MKTIME_ISDST
-                 ? NHJS_EDT_OFFSET_SECONDS
-                 : NHJS_EST_OFFSET_SECONDS;
+    if (!nhjs_fixed_offset(offset))
+        offset[0] = NHJS_MKTIME_ISDST
+                     ? NHJS_EDT_OFFSET_SECONDS
+                     : NHJS_EST_OFFSET_SECONDS;
     return nhjs_epoch_from_civil_offset(
-        year[0], unsigned((month[0])), unsigned((day[0])), hour[0], minute[0], second[0], offset);
+        year[0], unsigned((month[0])), unsigned((day[0])), hour[0], minute[0], second[0], offset[0]);
     } finally { stack_pop($frame); }
 }
 
@@ -184,16 +197,17 @@ function nhjs_tm_from_time(date) { /* struct tm * */
     const $frame = stack_frame(); try {
     let t = static_struct("nhjs_tm_from_time.t", struct_tm);
     let epoch = date;
-    let isdst = nhjs_dst_for_epoch(epoch);
-    let shifted = epoch
-        + (isdst ? NHJS_EDT_OFFSET_SECONDS
-                 : NHJS_EST_OFFSET_SECONDS);
-
-    let days = Math.trunc(shifted / 86400);
-    let rem = shifted % 86400;
-    let year = stack_var(int), hour, minute, second;
+    let offset = stack_var(long), shifted, days, rem;
+    let isdst = 0, year = stack_var(int), hour, minute, second;
     let month = stack_var(unsigned), day = stack_var(unsigned);
 
+    if (!nhjs_fixed_offset(offset)) {
+        isdst = nhjs_dst_for_epoch(epoch);
+        offset[0] = isdst ? NHJS_EDT_OFFSET_SECONDS : NHJS_EST_OFFSET_SECONDS;
+    }
+    shifted = epoch + offset[0];
+    days = Math.trunc(shifted / 86400);
+    rem = shifted % 86400;
     if (rem < 0) {
         rem += 86400;
         --days;
@@ -355,11 +369,13 @@ export function midnight() { /* int */
 
 /* calendar.c */
 
+import { FALSE, TRUE } from "./global.h.js";
 import { Snprintf } from "./hacklib.h.macros.js";
 import { struct_tm } from "../libc/records.js";
 import { char, int, long, ord, sizeof, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { strlen, time } from "../rt/libc.js";
+import { atoi } from "../rt/libc.js";
 import { stack_var, static_array, static_struct } from "../rt/locals.js";
 import { _ } from "../rt/strings.js";
 import { array_of } from "../rt/struct.js";

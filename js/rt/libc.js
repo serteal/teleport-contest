@@ -231,6 +231,19 @@ export const calloc = residue("calloc");
 export const realloc = residue("realloc");
 export const free = residue("free");
 export const qsort = residue("qsort");
+// musl's binary search (the comparator is a JS function)
+export function bsearch(key, base, n, size, cmp) {
+  while (n > 0) {
+    const p = base + size * (n >>> 1), c = cmp(key, p);
+    if (c < 0) n >>>= 1;
+    else if (c > 0) { base = p + size; n -= (n >>> 1) + 1; } else return p;
+  }
+  return 0;
+}
+export const strcspn = residue("strcspn");
+export const isatty = residue("isatty");
+export const popen = residue("popen", "struct__IO_FILE");
+export const pclose = residue("pclose");
 export const strtol = residue("strtol");
 export const atol = residue("atol");
 export const time = residue("time");

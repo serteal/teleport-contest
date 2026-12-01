@@ -40,7 +40,7 @@ test("C library over the VFS: same transcript as under Emscripten's FS", () => {
     call(name, ...args) {
       if (name === "creat") return c.call("open", args[0], O.CREAT | O.WRONLY | O.TRUNC, args[1]);
       const flat = [];
-      for (const v of args) if (v && v.va) flat.push(...v.va); else flat.push(v);
+      for (const v of args) if (typeof v === "object" && v?.va) flat.push(...v.va); else flat.push(v);
       if (name === "open" && args.length === 3 && typeof args[2] === "number") flat.length = 2;
       return c.call(name, ...flat);
     },
@@ -198,12 +198,12 @@ test("qsort: the same comparator calls, in the same order, as the reference qsor
   }
 });
 
-test("regerror: FreeBSD messages, truncation like strncpy", () => {
+test("regerror: GNU libc messages, truncation like strncpy", () => {
   const mem = { HEAPU8: new Uint8Array(64) };
-  assert.equal(regerror(mem, REG_EPAREN, 0, 0, 64), "parentheses not balanced".length + 1);
-  assert.equal(utf8ToString(mem.HEAPU8, 0), "parentheses not balanced");
+  assert.equal(regerror(mem, REG_EPAREN, 0, 0, 64), "Unmatched ( or \\(".length + 1);
+  assert.equal(utf8ToString(mem.HEAPU8, 0), "Unmatched ( or \\(");
   regerror(mem, REG_BADRPT, 0, 0, 7);
-  assert.equal(utf8ToString(mem.HEAPU8, 0), "repeti");
+  assert.equal(utf8ToString(mem.HEAPU8, 0), "Invali");
   assert.equal(regerrorText(999), "*** unknown regexp error code ***");
 });
 

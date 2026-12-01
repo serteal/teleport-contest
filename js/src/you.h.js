@@ -1,4 +1,4 @@
-/* NetHack 5.0	you.h	$NHDT-Date: 1702349061 2023/12/12 02:44:21 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.75 $ */
+/* $NHDT-Header: NetHack 5.0 you.h 2026/06/20_22:26:43 NetHack-5.0:1.91 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2016. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -419,7 +419,8 @@ export const SICK_VOMITABLE = 0x01; export const SICK_NONVOMITABLE = 0x02; expor
     ugifts: int, /* number of artifacts bestowed */
     ublessed: int, ublesscnt: int, /* blessing/duration from #pray */
     umoney0: long,
-    uspare1: long,
+    uspare1: long, /* hero's disguise across save/restore:
+                              * (mappearance << 8) | m_ap_type */
     uexp: long, urexp: long, /* exper pts for gaining levels and for score */
     ucleansed: long, /* to record moves when player was cleansed */
     usleep: long, /* sleeping; monstermove you last started */
@@ -483,6 +484,7 @@ export const struct__hitmon_data = struct("struct__hitmon_data", {
     dryit: boolean,
     doreturn: boolean,
     retval: boolean,
+    obj_gone: boolean, /* obj was used up; the helpers get it by value */
     saved_oname: array_of(char, BUFSZ),
 });
 

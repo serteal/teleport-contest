@@ -1,4 +1,4 @@
-/* NetHack 5.0	flag.h	$NHDT-Date: 1744860497 2025/04/16 19:28:17 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.251 $ */
+/* $NHDT-Header: NetHack 5.0 flag.h 2026/06/20_22:26:43 NetHack-5.0:1.268 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2006. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -277,6 +277,8 @@ export const TER_MAP = 0x01; export const TER_TRP = 0x02; export const TER_OBJ =
     menu_head_objsym: boolean, /* Show obj symbol in menu headings; controlled
                                * by 'menuobjsyms' */
     menu_overlay: boolean, /* Draw menus over the map */
+    undo: boolean, /* the undo option: ^Z, #undo and #redo take
+                               * back moves in a port that implements undo */
     menu_requested: boolean, /* Flag for overloaded use of 'm' prefix
                                * on some non-move commands */
     menu_tab_sep: boolean, /* Use tabs to separate option menu fields */

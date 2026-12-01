@@ -1,4 +1,4 @@
-/* NetHack 5.0	dig.c	$NHDT-Date: 1740629713 2025/02/26 20:15:13 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.227 $ */
+/* $NHDT-Header: NetHack 5.0 dig.c 2026/06/20_22:26:43 NetHack-5.0:1.238 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -488,6 +488,7 @@ function dig() { /* int */
         if (!does_block(dpx, dpy, levl()[dpx][dpy]))
             unblock_point(dpx, dpy); /* vision:  can see through */
         feel_newsym(dpx, dpy);
+        ext_door_site(dpx, dpy, _("dig")); /* door_message site (API.md §3), js/ext/host.js: the lines that follow may be reworded; no answer */
         if (digtxt && !svc.context.digging.quiet)
             pline1(digtxt); /* after newsym */
         if (dmgtxt)
@@ -1617,7 +1618,8 @@ export function zap_dig() { /* void */
             if (room.typ == SDOOR)
                 room.typ = DOOR; /* doormask set below */
             else if (cansee(zx, zy))
-                pline_The(_("door is razed!"));
+                ext_door_site(zx, zy, _("magic")), /* door_message site (API.md §3), js/ext/host.js; no answer */
+                    pline_The(_("door is razed!"));
             watch_dig(null, zx, zy, TRUE);
             room.flags = D_NODOOR;
             recalc_block_point(zx, zy); /* vision */
@@ -2201,6 +2203,7 @@ import { char, ord, sizeof, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop, uchars } from "../rt/heap.js";
 import { memset, sprintf, strcat, strcpy } from "../rt/libc.js";
 import { stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
+import { ext_door_site } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, ptr_to, struct_assign } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";

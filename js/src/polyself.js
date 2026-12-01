@@ -1,4 +1,4 @@
-/* NetHack 5.0	polyself.c	$NHDT-Date: 1772101811 2026/02/26 02:30:11 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.227 $ */
+/* $NHDT-Header: NetHack 5.0 polyself.c 2026/06/20_22:26:43 NetHack-5.0:1.235 $ */
 /*      Copyright (C) 1987, 1988, 1989 by Ken Arromdee */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -18,6 +18,15 @@
  *
  *    polymon (called directly)             usually golem petrification
  */
+
+const uasmon_generation = static_var("uasmon_generation", ulong);
+
+/* Every completed semantic hero-form installation gets a distinct serial.
+   Overflow must not make a new generation look like an old one. */
+function note_uasmon_install() { /* void */
+    if (++uasmon_generation[0] == 0)
+        panic(_("hero form generation overflow"));
+}
 
 const no_longer_petrify_resistant = init_string(static_array("no_longer_petrify_resistant", char, sizeof_string("No longer petrify-resistant, you")), _("No longer petrify-resistant, you"), true);
 
@@ -96,6 +105,7 @@ export function set_uasmon() { /* void */
     if (VIA_WINDOWPORT())
         status_initialize(TRUE);
 
+    note_uasmon_install();
     /* we can reset this now, having just done what it is meant to trigger */
     gw.were_changes = 0;
 }
@@ -163,12 +173,32 @@ function check_strangling(on) { /* void */
     }
 }
 
+/* update the hero's light source to match the form set_uasmon() has just
+   installed; 'old_light' is emits_light() for the form being replaced.
+   Every place which changes gy.youmonst.data calls this immediately, so
+   that "the form emits light" and "a light source exists" can never
+   disagree -- not even for the duration of a re-entrant callback. */
+function uasmon_light(old_light) { /* void */
+    let new_light = emits_light(gy.youmonst.data);
+
+    if (old_light != new_light) {
+        if (old_light)
+            del_light_source(LS_MONSTER, monst_to_any(gy.youmonst));
+        if (new_light == 1)
+            ++new_light; /* otherwise it's undetectable */
+        if (new_light)
+            new_light_source(u.ux, u.uy, new_light, LS_MONSTER,
+                             monst_to_any(gy.youmonst));
+    }
+}
+
 /* make a (new) human out of the player */
 function polyman(fmt, arg) { /* void */
     let sticking = (sticks(gy.youmonst.data) && u.ustuck && !u.uswallow ? 1 : 0),
             was_mimicking = +(U_AP_TYPE() != M_AP_NOTHING);
     let was_blind = +!!Blind(),
             had_see_invis = +!!See_invisible();
+    let old_light = emits_light(gy.youmonst.data);
 
     if (Upolyd()) {
         struct_assign(u.acurr, u.macurr); /* restore old attribs */
@@ -177,6 +207,7 @@ function polyman(fmt, arg) { /* void */
         flags.female = u.mfemale;
     }
     set_uasmon();
+    uasmon_light(old_light);
 
     u.mh = u.mhmax = 0;
     u.mtimedone = 0;
@@ -426,7 +457,7 @@ export function polyself(psflags) { /* void */
     const $frame = stack_frame(); try {
     let $goto = null; var buf = stack_array(char, BUFSZ), mntmp = stack_var(int), gvariant = stack_var(int);
 
-    var old_light, new_light, class_, tryct; gvariant[0] = NEUTRAL;
+    var class_, tryct; gvariant[0] = NEUTRAL;
     var forcecontrol = +((psflags & POLY_CONTROLLED) != 0),
             low_control = +((psflags & POLY_LOW_CTRL) != 0),
             monsterpoly = +((psflags & POLY_MONSTER) != 0),
@@ -451,7 +482,6 @@ export function polyself(psflags) { /* void */
             return;
         }
     }
-    old_light = emits_light(gy.youmonst.data);
     mntmp[0] = NON_PM;
 
     if (formrevert) {
@@ -535,8 +565,7 @@ export function polyself(psflags) { /* void */
                 /* in wizard mode, picking own role while poly'd reverts to
                    normal without newman()'s chance of level or sex change */
                 rehumanize();
-                old_light = 0; /* rehumanize() extinguishes u-as-mon light */
-                { $goto = "made_change"; continue $goto_do_merge; }
+                return;
             } else if (iswere && (were_beastie(mntmp[0]) == u.ulycn
                                   || mntmp[0] == counter_were(u.ulycn)
                                   || (Upolyd() && mntmp[0] == PM_HUMAN))) {
@@ -649,8 +678,8 @@ export function polyself(psflags) { /* void */
             newman(); /* werecritter */
         else
             polymon(mntmp[0]);
-        { $goto = "made_change"; continue $goto_do_merge; } /* maybe not, but this is right anyway */
-    }
+        return;
+    } } break; }
 
     if (mntmp[0] < LOW_PM) {
         tryct = 200;
@@ -673,18 +702,6 @@ export function polyself(psflags) { /* void */
         polymon(mntmp[0]);
     }
     gs.sex_change_ok--; /* reset */
-
- case "made_change": $goto = null;
-    new_light = emits_light(gy.youmonst.data); } break; }
-    if (old_light != new_light) {
-        if (old_light)
-            del_light_source(LS_MONSTER, monst_to_any(gy.youmonst));
-        if (new_light == 1)
-            ++new_light; /* otherwise it's undetectable */
-        if (new_light)
-            new_light_source(u.ux, u.uy, new_light, LS_MONSTER,
-                             monst_to_any(gy.youmonst));
-    }
     } finally { stack_pop($frame); }
 }
 
@@ -695,7 +712,8 @@ export function polymon(mntmp) { /* int */
     let sticking = (sticks(gy.youmonst.data) && u.ustuck && !u.uswallow ? 1 : 0),
             was_blind = +!!Blind(), dochange = FALSE, was_expelled = FALSE,
             was_hiding_under = (u.uundetected && hides_under(gy.youmonst.data) ? 1 : 0);
-    let mlvl, newMaxStr;
+    let mlvl, newMaxStr, old_light;
+    let my_generation;
 
     if (svm.mvitals[mntmp].mvflags & G_GENOD) { /* allow G_EXTINCT */
         You_feel(_("rather %s-ish."),
@@ -768,8 +786,11 @@ export function polymon(mntmp) { /* int */
     }
 
     u.mtimedone = rn1(500, 500);
+    old_light = emits_light(gy.youmonst.data);
     u.umonnum = mntmp;
     set_uasmon();
+    uasmon_light(old_light);
+    my_generation = uasmon_generation[0];
 
     /* New stats for monster, to last only as long as polymorphed.
      * Currently only strength gets changed.
@@ -838,6 +859,18 @@ export function polymon(mntmp) { /* int */
         skinback(FALSE);
     break_armor();
     drop_weapon(1);
+    /* Several of the calls between set_uasmon() above and the end of this
+       function can re-enter code which changes the hero's form again --
+       rehumanize() through losehp(), or another polymon() through
+       petrification.  Once that has happened, everything below is
+       configuring a form the hero no longer has, and worse, it redoes
+       cleanup (encumber_msg(), retouch_equipment()) which the nested
+       change has already performed.  Stop at each such boundary.
+       break_armor() -> Boots_off() -> spoteffects() and drop_weapon()
+       losing an invoked levitation artifact are both documented in the
+       comments of those functions. */
+    if (uasmon_generation[0] != my_generation)
+        return 1;
     find_ac(); /* (repeated below) */
     /* if hiding under something and can't hide anymore, unhide now;
        but don't auto-hide when not already hiding-under */
@@ -879,8 +912,9 @@ export function polymon(mntmp) { /* int */
             }
             expels(u.ustuck, u.ustuck.data, expels_mesg);
             was_expelled = TRUE;
-            /* FIXME? if expels() triggered rehumanize then we should
-               return early */
+            /* expels() ends in spoteffects(), which can revert the hero */
+            if (uasmon_generation[0] != my_generation)
+                return 1;
         }
 
     /* [note:  this 'sticking' handling is only sufficient for changing from
@@ -914,6 +948,10 @@ export function polymon(mntmp) { /* int */
         if (!can_ride(u.usteed))
             dismount_steed(DISMOUNT_POLY);
     }
+    /* dismount_steed() -> teleds() -> spoteffects(), and instapetrify()
+       above can call polymon() directly */
+    if (uasmon_generation[0] != my_generation)
+        return 1;
 
     find_ac();
     if (((!Levitation() && !u.ustuck && !Flying() && is_pool_or_lava(u.ux, u.uy))
@@ -921,8 +959,8 @@ export function polymon(mntmp) { /* int */
         /* if expelled above, expels() already called spoteffects() */
         && !was_expelled) {
         spoteffects(TRUE);
-        /* FIXME? if spoteffects() triggered rehumanize then we should
-           return early */
+        if (uasmon_generation[0] != my_generation)
+            return 1;
     }
     if (Passes_walls() && u.utrap
         && (u.utraptype == TT_INFLOOR || u.utraptype == TT_BURIEDBALL)) {
@@ -973,7 +1011,10 @@ export function polymon(mntmp) { /* int */
     /* this might trigger a recursive call to polymon() [stone golem
        wielding cockatrice corpse and hit by stone-to-flesh, becomes
        flesh golem above, now gets transformed back into stone golem;
-       fortunately neither form uses #monster] */
+       fortunately neither form uses #monster] -- and a cross-aligned
+       artifact blast here can take u.mh below 1 and rehumanize() */
+    if (uasmon_generation[0] != my_generation)
+        return 1;
     if (!uarmg)
         selftouch(no_longer_petrify_resistant);
 
@@ -1101,6 +1142,7 @@ function break_armor() { /* void */
     const $frame = stack_frame(); try {
     let otmp;
     let uptr = gy.youmonst.data;
+    let my_generation = uasmon_generation[0];
 
     if (breakarm(uptr)) {
         if ((otmp = uarm) != null) {
@@ -1199,6 +1241,16 @@ function break_armor() { /* void */
             /* Glib manipulation (ends immediately) handled by Gloves_off */
             dropp(otmp);
         }
+        /* drop_weapon() above can release an artifact whose #invoked
+           levitation is keeping the hero up; freeinv() then ends it and
+           float_down() can land the hero in water or lava, whose damage
+           reverts the form through losehp() -> rehumanize().  Every test
+           below asks about 'uptr' -- the form the hero no longer has --
+           so stop here rather than strip a human's gear by a monster's
+           rules.  (Checked at sub-block boundaries so that no item is
+           left half-removed.) */
+        if (uasmon_generation[0] != my_generation)
+            return;
         if ((otmp = uarms) != null) {
             You(_("can no longer hold your shield!"));
             Shield_off();
@@ -1213,6 +1265,8 @@ function break_armor() { /* void */
             dropp(otmp);
         }
     }
+    if (uasmon_generation[0] != my_generation)
+        return; /* as above */
     if (nohands(uptr) || verysmall(uptr)
         || slithy(uptr) || uptr.mlet == S_CENTAUR) {
         if ((otmp = uarmf) != null) {
@@ -1231,6 +1285,9 @@ function break_armor() { /* void */
        it/them on (should also come off if head is too tiny or too huge,
        but putting accessories on doesn't reject those cases [yet?]);
        amulet stays worn */
+    if (uasmon_generation[0] != my_generation)
+        return; /* as above; Boots_off() -> spoteffects() is another
+                   re-entrant boundary */
     if ((otmp = ublindf) != null && !has_head(uptr)) {
         let l;
         let eyewear = simpleonames(otmp); /* blindfold|towel|lenses */
@@ -1330,8 +1387,6 @@ export function rehumanize() { /* void */
      * reverts to human rather than to vampire.
      */
 
-    if (emits_light(gy.youmonst.data))
-        del_light_source(LS_MONSTER, monst_to_any(gy.youmonst));
     polyman(_("You return to %s form!"), gu.urace.adj);
 
     if (u.uhp < 1) {
@@ -2288,10 +2343,12 @@ import {
     Stone_resistance, Stoned, Strangled, Stunned, Swimming, Unaware, Unchanging, Underwater,
 } from "./youprop.h.macros.js";
 import { char, int, ord, schar, sizeof_string, unsigned } from "../rt/ctypes.js";
+import { ulong } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { and64, or64 } from "../rt/int64.js";
 import { sprintf, strcat, strchr, strcmp, strcpy, strncmp } from "../rt/libc.js";
 import { init_string, stack_array, stack_var, static_array } from "../rt/locals.js";
+import { static_var } from "../rt/locals.js";
 import { _ } from "../rt/strings.js";
 import { ptr_to, ref_of, struct_assign } from "../rt/struct.js";
 import { artifact_light, retouch_equipment } from "./artifact.js";
@@ -2316,6 +2373,7 @@ import { throwit } from "./dothrow.js";
 import { has_ceiling, surface } from "./dungeon.js";
 import { newuhs } from "./eat.js";
 import { dealloc_killer, done, find_delayed_killer } from "./end.js";
+import { panic } from "./end.js";
 import { newpw, rndexp } from "./exper.js";
 import { in_rooms, losehp, monst_to_any, nomul, rounddiv, spoteffects, unmul } from "./hack.js";
 import { mungspaces, s_suffix, strstri, strsubst } from "./hacklib.js";

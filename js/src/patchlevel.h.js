@@ -1,15 +1,17 @@
-/* NetHack 5.0	patchlevel.h	$NHDT-Date: 1753856387 2025/07/29 22:19:47 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.288 $ */
+/* $NHDT-Header: NetHack 5.0 patchlevel.h 2026/10/27_00:19:44 NetHack-5.0:1.314 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
 
 /* NetHack 5.0.x */
+/* CAUTION: Do not change the format of the next 2 lines without
+ * adjusting the code for $PREFIX-Ver in DEVEL. */
 export const VERSION_MAJOR = 5;
 export const VERSION_MINOR = 0;
 /*
  * PATCHLEVEL is updated for each release.
  */
-export const PATCHLEVEL = 0;
+export const PATCHLEVEL = 1;
 /*
  * Incrementing EDITLEVEL can be used to force invalidation of old bones
  * and save files.
@@ -32,6 +34,13 @@ export const COPYRIGHT_BANNER_B = "         By Stichting Mathematisch Centrum an
 export const COPYRIGHT_BANNER_D = "         See license for details.";
 
 /*
+ * SAVEFILE_REVISION_LEVEL
+ * Increment this if there has been a change to a data structure
+ * that the source code is prepared to handle and convert properly.
+ * The SAVEFILE_REVISION_LEVEL value needs to fit into an unsigned byte.
+ */
+
+/*
  * If two or more successive releases have compatible data files, define
  * this with the version number of the oldest such release so that the
  * new release will accept old save and bones files.  The format is
@@ -47,10 +56,27 @@ export const COPYRIGHT_BANNER_D = "         See license for details.";
  * to individual level files matter; changes to general game state don't)
  * but the extra complexity to support that is not worth the effort.]
  */
-/*#define VERSION_COMPATIBILITY 0x05000000L*/
+export const VERSION_COMPATIBILITY = 0x05000000;
 
 /****************************************************************************/
 /* Version 5.0.x */
+
+/*  Patch 1, work in progress
+ *
+ *  Monsters marked off-the-map while still on svl.level.monlist.could bank
+ *    movement credits, which would then get used up in rapid succession if
+ *    placed on the map (steed that hero dismounts from, whether intentionally
+ *    or unintentionally, or bones files; possibly migration to another level.
+ *
+ *  Spurious messages were issued repeatedly when a vault guard was parked
+ *    off the map at 0,0 and intended to be hidden from display.
+ *
+ *  The monster id's associated with usteed and ustuck were not being written
+ *    to the checkpoint file, so recover capability from a sudden game halt
+ *    was lost if the hero was riding or swallowed at the time the game
+ *    ceased.
+ *
+ */
 
 /*
  *  NetHack 5.0.0, May 2, 2026

@@ -12,7 +12,7 @@ import { utf8Bytes } from "./utf8.js";
 // The bytes the game reads for one UTF-16 unit of `moves`: a key below 0x100 is one byte
 // (Latin-1), with CR turned into LF as a tty would.  Anything above has no single-byte form
 // and is sent as UTF-8; a lone surrogate becomes U+FFFD.
-function keyBytes(unit) {
+export function keyBytes(unit) {
   if (unit === 13) return [10];
   if (unit < 0x100) return [unit];
   return utf8Bytes(String.fromCharCode(unit));
@@ -147,7 +147,7 @@ export class CaptureLog {
 const ROWS = 24;
 const COLS = 80;
 const DEFAULT_COLOR = 8;
-const DEC_TO_UNICODE = {
+export const DEC_TO_UNICODE = {
   "`": "◆", a: "▒", f: "°", g: "±", j: "┘", k: "┐", l: "┌", m: "└", n: "┼", q: "─", t: "├",
   u: "┤", v: "┴", w: "┬", x: "│", y: "≤", z: "≥", "|": "≠", o: "⎺", s: "⎽", "{": "π", "~": "·",
 };

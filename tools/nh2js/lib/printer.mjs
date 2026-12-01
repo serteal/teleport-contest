@@ -24,7 +24,7 @@ import { Source, countNL, cLiteralToJs, jsStringBody } from "./text.mjs";
 import { Unclaimed, NoSplice, Unsupported } from "./rules.mjs";
 import { Range } from "./range.mjs";
 import { recordLines } from "./headers.mjs";
-import { recordClassName } from "./emit.mjs";
+import { recordClassName, BASELINE } from "./emit.mjs";
 import { EXACT64_VARS, EXACT64_RETURNS, EXACT64_PARAMS } from "./exact64.mjs";
 import { lowerGotos } from "./gotos.mjs";
 import { LINE_BREAK } from "./layout.mjs";
@@ -1124,11 +1124,19 @@ export class FunctionPrinter {
         lead.push(`const ${L.js} = ${this.need("stack_var")}(${this.typeExpr(L.t, null, ctx)}, ${L.js}$);`);
       }
     }
-    if (this.gotoVars)
+    if (this.gotoVars) {
+      // the hoisted locals the function had at the baseline stay on this line; locals new since
+      // are declared on the next one (BASELINE, lib/emit.mjs)
+      const had = BASELINE[this.mod.rel]?.hoisted?.[fd.name];
+      const isNew = (h) => had && !had.includes(/^[\w$]+/.exec(h)[0]);
+      const kept = this.hoisted?.filter((h) => !isNew(h)) || [];
+      const added = this.hoisted?.filter(isNew) || [];
       lead.push(
         `let ${[...this.gotoVars].map(([v, init]) => `${v} = ${init}`).join(", ")};` +
-          (this.hoisted ? ` var ${this.hoisted.join(", ")};` : ""),
+          (kept.length ? ` var ${kept.join(", ")};` : ""),
       );
+      if (added.length) lead.push(`var ${added.join(", ")};`);
+    }
     if (lead.length) body = body.replace(/^\{/, "{" + lead.map((l) => LINE_BREAK + "    " + l).join(""));
     if (frame) {
       const fin = `} finally { ${this.need("stack_pop")}($frame); }`;

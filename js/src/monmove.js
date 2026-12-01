@@ -1,4 +1,4 @@
-/* NetHack 5.0	monmove.c	$NHDT-Date: 1737392015 2025/01/20 08:53:35 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.266 $ */
+/* $NHDT-Header: NetHack 5.0 monmove.c 2026/06/20_22:26:43 NetHack-5.0:1.286 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2006. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -24,6 +24,7 @@ function msg_mon_movement(mtmp, omx, omy) { /* void */
    triggered remotely (at door spot, door hit by zap);
    returns True if mtmp dies */
 export function mb_trapped(mtmp, canseeit) { /* boolean */
+    ext_door_site(mtmp.mx, mtmp.my, _("monster")); /* door_message site (API.md §3), js/ext/host.js; no answer */
     if (flags.verbose) {
         if (canseeit && !Unaware())
             pline_mon(mtmp, _("KABOOM!!  You see a door explode."));
@@ -165,7 +166,17 @@ export function dochugw(
     let x = mtmp.mx, y = mtmp.my; /* 'mtmp's location before dochug() */
     /* skip canspotmon() if occupation is Null */
     let already_saw_mon = (chug && go.occupation) ? canspotmon(mtmp) : 0;
-    let rd = chug ? dochug(mtmp) : 0;
+    /* extension hook monster_action (API.md §3), js/ext/host.js, around this call of dochug():
+       ext_monster_before() is -1 to run dochug() (a native monster, or no listener answered
+       false), 0 when a listener answered false (its turn replaced: no dochug(), no "after"),
+       1 when the monster died during "before" (as dochug() returns 1 for a death);
+       ext_monster_after() reports "after" for a module monster still alive and on the map */
+    let rd = !chug ? 0 : ext_monster_before(mtmp);
+
+    if (rd < 0) {
+        rd = dochug(mtmp);
+        ext_monster_after(mtmp);
+    }
 
     /*
      * A similar check is in monster_nearby() in hack.c.
@@ -841,7 +852,7 @@ export function dochug(mtmp) { /* int */
             /*FALLTHRU*/
         case MMOVE_NOTHING: /* no movement, but it can still attack you */
         case MMOVE_DONE: /* absolutely no movement */
-            /* vault guard might have vanished */
+            /* vault guard might have vanished; PARKEDMONSTER(mtmp) */
             if (mtmp.isgd && (DEADMONSTER(mtmp) || mtmp.mx == 0))
                 return 1; /* behave as if it died */
             /* During hallucination, monster appearance should
@@ -1413,6 +1424,7 @@ function postmov(
     /* used after monster 'who' has been moved to closed door spot 'where'
        which will now be changed to door state 'what' with map update */
 
+            ext_door_site(mtmp.mx, mtmp.my, _("monster")); /* door_message site (API.md §3), js/ext/host.js; no answer */
             /* if mon has MKoT, disarm door trap; no message given */
             if (btrapped && has_magic_key(mtmp)) {
                 /* BUG: this lets a vampire or blob or a doorbuster
@@ -1529,7 +1541,9 @@ function postmov(
             u_on_newpos(mtmp.mx, mtmp.my);
             swallowed(0);
         } else {
-            newsym(mtmp.mx, mtmp.my);
+            /* only call newsym() when not a vault guard moving to <0,0> */
+            if (mtmp.mx)
+                newsym(mtmp.mx, mtmp.my);
         }
     } /* mmoved==MMOVE_MOVED */
 
@@ -2315,6 +2329,7 @@ import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { and64u } from "../rt/int64.js";
 import { assert, memset, strchr, strcpy } from "../rt/libc.js";
 import { stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
+import { ext_door_site, ext_monster_after, ext_monster_before } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, ptr_add, sizeof_member, struct_assign } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";

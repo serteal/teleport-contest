@@ -1,4 +1,4 @@
-/* NetHack 5.0	mkmaze.c	$NHDT-Date: 1745114235 2025/04/19 17:57:15 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.179 $ */
+/* $NHDT-Header: NetHack 5.0 mkmaze.c 2026/06/20_22:26:43 NetHack-5.0:1.187 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Pasi Kallinen, 2018. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -377,7 +377,8 @@ function put_lregion_here(
             } else
                 return FALSE;
         }
-        u_on_newpos(x, y);
+        if (!ext_teleport_landing(x, y)) /* api.teleport() (API.md §5), js/ext/api.js teleportLanding(): 1 when it landed the hero by teleds() */
+            u_on_newpos(x, y);
         break;
     case LR_PORTAL:
         mkportal(x, y, lev.dnum, lev.dlevel);
@@ -1988,6 +1989,7 @@ import {
 import {
     stack_array, stack_struct, stack_var, static_array, static_struct, static_var,
 } from "../rt/locals.js";
+import { ext_teleport_landing } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, ptr_add, ptr_to, ref_of, struct_assign, view_of,

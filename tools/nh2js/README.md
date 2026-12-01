@@ -35,7 +35,9 @@ before one closing it), and a skipped `#if` block of 10+ lines becomes one
 comments are never changed. So an emitted module is shorter than its C file; the manifest's
 `lineMaps` give, per unit module, the C line of each JS line (runs `[jsLine, cLine, count]`,
 0-based; `lib/layout.mjs` decodeMap). Imports follow the code: one statement per module, names
-sorted.
+sorted. Where a module had an import statement on several lines, or a function a hoisted `var`
+line, in the baseline (Phase 1) output, those lines are kept: a name added since goes on a line
+of its own, so one new name does not reflow the lines after it (`baseline-layout.json`).
 
 Tools: the front end needs an LLVM install with libclang-cpp and the Emscripten sysroot.
 - LLVM: `LLVM_PREFIX` (the directory with `bin/clang` and `lib/libclang-cpp`), else the prefix
@@ -63,6 +65,8 @@ Pieces:
 - `lib/index.mjs`: program-wide facts (which file defines each function/global; prototypes).
 - `lib/units.mjs`: the C units of the game and the module path of each.
 - `layouts.mjs`: the compiler's record layouts, to check `js/` struct declarations against.
+- `baseline-layout.mjs`: writes `baseline-layout.json` (committed; emitting reads it), the line
+  layout of the import statements and hoisted locals of the baseline commit's modules.
 
 The report (`--report`) has, per function, the mode and the reasons for any fallback, and per
 rule the number of instances and up to 25 sites (`rules`), plus macro decisions (`macros`,

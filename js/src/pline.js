@@ -1,4 +1,4 @@
-/* NetHack 5.0	pline.c	$NHDT-Date: 1719819280 2024/07/01 07:34:40 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.130 $ */
+/* $NHDT-Header: NetHack 5.0 pline.c 2026/06/20_22:26:43 NetHack-5.0:1.152 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2018. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -151,6 +151,7 @@ function vpline(line, the_args) { /* void */
         chars[pbuf + (BUFSZ - 1)] = ord('\0');
         line = pbuf;
     }
+    line = ext_message(line); /* extension hook door_message (API.md §3), js/ext/host.js; a door line at a marked site may come back reworded, any other line unchanged */
     msgtyp = MSGTYP_NORMAL;
 
     /* use raw_print() if we're called too early (or perhaps too late
@@ -553,6 +554,7 @@ import {
     strcat, strchr, strcmp, strcpy, strlen, strncpy, strrchr, vsnprintf, waitpid,
 } from "../rt/libc.js";
 import { stack_array, stack_struct, stack_var, static_var } from "../rt/locals.js";
+import { ext_message } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, array_of, ptr_to, struct_assign, view_of } from "../rt/struct.js";
 import { va_arg, va_end, va_start } from "../rt/varargs.js";

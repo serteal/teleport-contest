@@ -1,4 +1,4 @@
-/* NetHack 5.0	unixmain.c	$NHDT-Date: 1711213891 2024/03/23 17:11:31 $  $NHDT-Branch: NetHack-5.0 $:$NHDT-Revision: 1.127 $ */
+/* NHDT-Header$ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2011. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -42,13 +42,14 @@ export function nhjs_unix_main(argc$, argv$) { /* int */
     program_state.early_options = 1;
     /* handle -dalthackdir, -s <score stuff>, --version, --showpaths */
     early_options(argc, argv, dir);
-    program_state.early_options = 0;
 
     /*
      * Change directories before we initialize the window system so
      * we can find the tile file.
      */
     chdirx(dir[0], TRUE);
+
+    program_state.early_options = 0;
 
     initoptions();
 

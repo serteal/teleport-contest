@@ -1,4 +1,4 @@
-/* NetHack 5.0	cfgfiles.c	$NHDT-Date: 1740532826 2025/02/25 17:20:26 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.417 $ */
+/* $NHDT-Header: NetHack 5.0 cfgfiles.c 2026/10/10_01:02:03 NetHack-5.0:1.30 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Derek S. Ray, 2015. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -7,7 +7,7 @@ export const BIGBUFSZ = (5 * BUFSZ);
 
  /* defined below (far below...) */
 
-/* next one is in extern.h; why here too? */
+    /* next one is in extern.h; why here too? */
 
 const ignore_errors_on_unmatched = static_var("ignore_errors_on_unmatched", schar, FALSE);
 const ignore_statement_errors = static_var("ignore_statement_errors", schar, FALSE);
@@ -137,7 +137,7 @@ function fopen_config_file(filename, src) { /* FILE * */
     }
     /* fall through to standard names */
 
-/* #if defined(MICRO) || defined(MACOS9) || defined(__BEOS__) || defined(WIN32): not in this build */
+/* #if defined(MICRO) || defined(MAC68K) || defined(__BEOS__) || defined(WIN32): not in this build */
 
 /* constructed full path names don't need fqname() */
     /* #ifdef VMS: not in this build */
@@ -602,6 +602,17 @@ function cnf_line_MAXPLAYERS(bufp) { /* boolean */
     return TRUE;
 }
 
+function cnf_line_MAX_REROLL_RATE(bufp) { /* boolean */
+    let n = atoi(bufp);
+
+    if (n < 0 || n > 255) {
+        config_error_add(_("Illegal value in MAX_REROLL_RATE (maximum is 255)"));
+        n = 10;
+    }
+    sysopt.maxrerollrate = n;
+    return TRUE;
+}
+
 function cnf_line_PERSMAX(bufp) { /* boolean */
     let n = atoi(bufp);
 
@@ -853,6 +864,7 @@ function cnf_line_QT_COMPACT(bufp) { /* boolean */
     { name: _("SEDUCE"), len: 6, syscnf_only: TRUE, origbuf: FALSE, fn: cnf_line_SEDUCE },
     { name: _("HIDEUSAGE"), len: 9, syscnf_only: TRUE, origbuf: FALSE, fn: cnf_line_HIDEUSAGE },
     { name: _("MAXPLAYERS"), len: 10, syscnf_only: TRUE, origbuf: FALSE, fn: cnf_line_MAXPLAYERS },
+    { name: _("MAX_REROLL_RATE"), len: 10, syscnf_only: TRUE, origbuf: FALSE, fn: cnf_line_MAX_REROLL_RATE },
     { name: _("PERSMAX"), len: 7, syscnf_only: TRUE, origbuf: FALSE, fn: cnf_line_PERSMAX },
     { name: _("PERS_IS_UID"), len: 11, syscnf_only: TRUE, origbuf: FALSE, fn: cnf_line_PERS_IS_UID },
     { name: _("ENTRYMAX"), len: 8, syscnf_only: TRUE, origbuf: FALSE, fn: cnf_line_ENTRYMAX },
@@ -1314,6 +1326,8 @@ export function parse_conf_file(fp, proc) { /* boolean */
     free_config_sections();
 
     while (fgets(parser.inbuf, int(parser.inbufsz), fp)) {
+        /* #ifdef MAC68K: not in this build */
+
         parse_conf_buf(parser, proc);
         if (parser.pbreak)
             break;
@@ -1340,7 +1354,9 @@ function vconfig_error_add(str, the_args) { /* void */
 
     vlen = vsnprintf(buf, sizeof(array_of(char, BIGBUFSZ)), str, the_args);
 
-    (vlen);
+    if (vlen >= sizeof(array_of(char, BIGBUFSZ)))
+        panic(_("%s: truncation of buffer at %zu of %d bytes"),
+              _("config_error_add"), sizeof(array_of(char, BIGBUFSZ)), vlen);
 
     chars[buf + (BUFSZ - 1)] = ord('\0');
     config_erradd(buf);
@@ -1411,23 +1427,6 @@ export function rcfile() { /* void */
     /*[end of nethackrc handling]*/
 }
 
-export function rcfile_interface_options() { /* void */
-    allopt_array_init();
-    disregard_all_options();
-    disregard_all_config_statements();
-    heed_this_option(opt_windowtype);
-    heed_this_option(opt_soundlib);
-    set_ignore_errors_on_unmatched();
-    ignore_statement_errors[0] = TRUE;
-    rcfile();
-    heed_all_config_statements();
-    heed_all_options();
-    disregard_this_option(opt_windowtype);
-    disregard_this_option(opt_soundlib);
-    clear_ignore_errors_on_unmatched();
-    ignore_statement_errors[0] = FALSE;
-}
-
 export function heed_all_config_statements() { /* void */
     let i;
 
@@ -1451,7 +1450,7 @@ export function disregard_this_config_statement(statement_idx) { /* void */
         chars[disregarded_config_lines + statement_idx] = TRUE;
 }
 
-export function clear_ignore_errors_on_unmatched() { /* void */
+export function clear_ignore_errors_on_unmatch() { /* void */
     ignore_errors_on_unmatched[0] = FALSE;
 }
 export function set_ignore_errors_on_unmatched() { /* void */
@@ -1462,6 +1461,24 @@ export function config_unmatched_ignored() { /* boolean */
         return TRUE;
     return FALSE;
 }
+
+export function rcfile_only_this_option(heeded_option) { /* void */
+    allopt_array_init();
+    disregard_all_options();
+    disregard_all_config_statements();
+    heed_this_option(heeded_option);
+    set_ignore_errors_on_unmatched();
+    ignore_statement_errors[0] = TRUE;
+    rcfile();
+    heed_all_config_statements();
+    heed_all_options();
+    clear_ignore_errors_on_unmatch();
+    ignore_statement_errors[0] = FALSE;
+}
+
+/* #ifdef WIN32: not in this build */
+
+/* #ifdef MSWIN_GRAPHICS: not in this build */
 
 export function assure_syscf_file() { /* void */
     let fd;
@@ -1506,7 +1523,6 @@ import { FEATURE_NOTICE_VER, min, plur } from "./hack.h.macros.js";
 import { Snprintf } from "./hacklib.h.macros.js";
 import { debugpline0, debugpline1 } from "./lint.h.macros.js";
 import { lua_newtable } from "./lua.h.macros.js";
-import { opt_soundlib, opt_windowtype } from "./optlist.h.js";
 import { PRIMARYSET, ROGUESET, SYM_BOULDER, WARNCOUNT } from "./sym.h.js";
 import { wait_synch } from "./winprocs.h.macros.js";
 import { SIZE } from "../rt/cmacros.js";
@@ -1530,12 +1546,13 @@ import { paranoid_query, parseautocomplete } from "./cmd.js";
 import { add_menu_coloring } from "./coloratt.js";
 import { flags, gc, gd, gn, go, gw, iflags, program_state, svp } from "./decl.js";
 import { build_english_list } from "./end.js";
+import { panic } from "./end.js";
 import { do_deferred_showpaths, fqname } from "./files.js";
 import { c_eos, eos, mungspaces, trimspaces } from "./hacklib.js";
 import { nhl_add_table_entry_int, nhl_add_table_entry_str } from "./nhlua.js";
 import {
     add_autopickup_exception, all_options_strbuf, allopt_array_init, assign_warnings,
-    disregard_all_options, disregard_this_option, heed_all_options, heed_this_option, match_optname,
+    disregard_all_options, heed_all_options, heed_this_option, match_optname,
     msgtype_parse_add, nh_getenv, parsebindings, parseoptions, reset_duplicate_opt_detection,
 } from "./options.js";
 import { pline, raw_printf } from "./pline.js";

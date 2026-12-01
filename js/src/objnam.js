@@ -1,4 +1,4 @@
-/* NetHack 5.0	objnam.c	$NHDT-Date: 1745114235 2025/04/19 17:57:15 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.453 $ */
+/* $NHDT-Header: NetHack 5.0 objnam.c 2026/11/02_21:05:17 NetHack-5.0:1.474 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2011. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -269,7 +269,8 @@ export function obj_is_pname(obj) { /* boolean */
     if (!obj.oartifact || !has_oname(obj))
         return FALSE;
     if (!program_state.gameover && !iflags.override_ID) {
-        if (not_fully_identified(obj))
+        if (!ext_artifact_known(obj) /* content.artifacts identified (API.md §2), js/ext/host.js: 1 for one declared identified once all but its curse status and lock is known */
+            && not_fully_identified(obj))
             return FALSE;
     }
     return TRUE;
@@ -802,7 +803,7 @@ function xname_flags(
             sprintf(buf, _("%s wand"), dn);
         break;
     case SPBOOK_CLASS:
-        if (typ == SPE_NOVEL) { /* 3.6 tribute */
+        if (typ == SPE_NOVEL || ext_otyp_like(typ) == SPE_NOVEL) { /* 3.6 tribute */
             if (!dknown)
                 strcpy(buf, _("book"));
             else if (nn)
@@ -1130,6 +1131,7 @@ export function erosion_matters(obj) { /* boolean */
 export const DONAME_WITH_PRICE = 1;
 export const DONAME_VAGUE_QUAN = 2;
 export const DONAME_FOR_MENU = 4;
+export const DONAME_FORCE_GENDER = 8;
 
 /* core of doname() */
 function doname_base(
@@ -1140,7 +1142,8 @@ function doname_base(
     var ispoisoned = FALSE,
             with_price = +((doname_flags & DONAME_WITH_PRICE) != 0),
             vague_quan = +((doname_flags & DONAME_VAGUE_QUAN) != 0),
-            for_menu = +((doname_flags & DONAME_FOR_MENU) != 0);
+            for_menu = +((doname_flags & DONAME_FOR_MENU) != 0),
+            with_corpse_genders = +((doname_flags & DONAME_FORCE_GENDER) != 0);
     var known, dknown, cknown, bknown, lknown,
             fake_arti, force_the;
 
@@ -1224,7 +1227,8 @@ function doname_base(
              ? (obj.spe == 0 && !known)
              /* not a bag of tricks or horn of plenty: it's empty if
                 it is a container that has no contents */
-             : ((Is_container(obj) || obj.otyp == STATUE)
+             : (((Is_container(obj) && !ext_holds_nothing(obj.otyp)) /* content holds: false (API.md §2), js/ext/host.js */
+                 || obj.otyp == STATUE)
                 && !Has_contents(obj))))
         strcat(prefix, _("empty "));
 
@@ -1423,7 +1427,15 @@ function doname_base(
             var cxarg = (((obj.quan != 1) ? 0 : CXN_ARTICLE)
                               | CXN_NOCORPSE);
             var cxstr, save_xnamep;
+            var puzzidx = (obj.invlet >= ord('A') && obj.invlet <= ord('Z'))
+                          ? obj.invlet - ord('A')
+                      : (obj.invlet >= ord('a') && obj.invlet <= ord('z'))
+                          ? obj.invlet - ord('a') + 26
+                          : invlet_basic;  /* valid index, but always holds zero */
 
+            if (with_corpse_genders && puzzidx < invlet_basic
+                && gp.puzzling_criteria == 411 && chars[gp.puzzling_ilets + puzzidx])
+                cxarg = unsigned(cxarg | CXN_ADDGNDR);
             /* corpse_xname() sets xnamep; callers other than doname_base()
                itself shouldn't care about xnamep (pointer to start of
                current obuf[]) but keep it accurate anyway */
@@ -1662,6 +1674,16 @@ export function doname_with_price(obj) { /* char * */
     return doname_base(obj, DONAME_WITH_PRICE);
 }
 
+/* Name of object including corpse genders. */
+export function doname_with_cgender(obj) { /* char * */
+    return doname_base(obj, DONAME_FORCE_GENDER);
+}
+
+/* doname with both price and corpse gender */
+export function doname_with_price_and_cgender(obj) { /* char * */
+    return doname_base(obj, DONAME_WITH_PRICE | DONAME_FORCE_GENDER);
+}
+
 /* "some" instead of precise quantity if obj->dknown not set */
 export function doname_vague_quan(obj) { /* char * */
     /* Used by farlook.
@@ -1728,9 +1750,10 @@ export function corpse_xname(
         any_prefix = +((cxn_flags & CXN_ARTICLE) != 0),
 
         omit_corpse = +((cxn_flags & CXN_NOCORPSE) != 0),
+        gndr_prefix = +((cxn_flags & CXN_ADDGNDR) != 0),
         possessive = FALSE,
         glob = (otmp.otyp != CORPSE && otmp.globby ? 1 : 0);
-    let mnam;
+    let mnam, gndr;
 
     /* some callers [aobjnam()] rely on prefix area that xname() sets aside */
     gx.xnamep = nextobuf();
@@ -1770,15 +1793,19 @@ export function corpse_xname(
        into the code, so the() has been modified to deal with capitalized
        monster names; we could switch to using it below like an() */
 
+    gndr = (gndr_prefix && otmp.spe & CORPSTAT_MALE) != 0     ? _("male ")
+           : (gndr_prefix && otmp.spe & CORPSTAT_FEMALE) != 0 ? _("female ")
+                                                               : _("");
     if (!adjective || !chars[adjective]) {
+        strcat(nambuf, gndr);
         /* normal case:  newt corpse */
         strcat(nambuf, mnam);
     } else {
         /* adjective positioning depends upon format of monster name */
         if (possessive) /* Medusa's cursed partly eaten corpse */
-            sprintf(eos(nambuf), _("%s %s"), mnam, adjective);
+            sprintf(eos(nambuf), _("%s %s%s"), mnam, gndr, adjective);
         else /* cursed partly eaten troll corpse */
-            sprintf(eos(nambuf), _("%s %s"), adjective, mnam);
+            sprintf(eos(nambuf), _("%s %s%s"), adjective, gndr, mnam);
         /* in case adjective has a trailing space, squeeze it out */
         mungspaces(nambuf);
         /* doname() might include a count in the adjective argument;
@@ -2125,8 +2152,15 @@ export function aobjnam(otmp, verb) { /* char * */
         bp = strprepend(bp, prefix);
     }
     if (verb) {
-        strcat(bp, _(" "));
-        strcat(bp, otense(otmp, verb));
+        let vt = otense(otmp, verb);
+        let outbuf = nextobuf();
+
+        /* the name can fill its obuf right to the end, leaving no room
+           for the verb there; build the result in a fresh obuf instead,
+           shortening the name if necessary so that the verb fits */
+        Snprintf(outbuf, BUFSZ, _("%.*s %s"), int(unsigned(BUFSZ - 2 - strlen(vt))), bp, vt)
+;
+        bp = outbuf;
     }
     return bp;
     } finally { stack_pop($frame); }
@@ -3209,6 +3243,7 @@ const o_ranges = static_array("o_ranges", struct_o_range, null, [
     { sp: _("iron ball"), ob: HEAVY_IRON_BALL },
     { sp: _("lantern"), ob: BRASS_LANTERN },
     { sp: _("mattock"), ob: DWARVISH_MATTOCK },
+    { sp: _("amulet of flight"), ob: AMULET_OF_FLYING },
     { sp: _("amulet of poison resistance"), ob: AMULET_VERSUS_POISON },
     { sp: _("amulet of protection"), ob: AMULET_OF_GUARDING },
     { sp: _("amulet of telepathy"), ob: AMULET_OF_ESP },
@@ -3219,6 +3254,8 @@ const o_ranges = static_array("o_ranges", struct_o_range, null, [
     { sp: _("silver shield"), ob: SHIELD_OF_REFLECTION },
     { sp: _("potion of sleep"), ob: POT_SLEEPING },
     { sp: _("scroll of recharging"), ob: SCR_CHARGING },
+    { sp: _("scroll of identification"), ob: SCR_IDENTIFY },
+    { sp: _("spellbook of identification"), ob: SPE_IDENTIFY },
     { sp: _("recharging"), ob: SCR_CHARGING },
     { sp: _("stone"), ob: ROCK },
     { sp: _("camera"), ob: EXPENSIVE_CAMERA },
@@ -3240,6 +3277,9 @@ const o_ranges = static_array("o_ranges", struct_o_range, null, [
     { sp: _("grapple"), ob: GRAPPLING_HOOK },
     { sp: _("protection from shape shifters"), ob: RIN_PROTECTION_FROM_SHAPE_CHAN },
     { sp: _("accuracy"), ob: RIN_INCREASE_ACCURACY },
+    { sp: _("ring of constitution"), ob: RIN_GAIN_CONSTITUTION },
+    { sp: _("ring of strength"), ob: RIN_GAIN_STRENGTH },
+    { sp: _("ring of damage"), ob: RIN_INCREASE_DAMAGE },
     /* if we ever add other sizes, move this to o_ranges[] with "bag" */
     { sp: _("box"), ob: LARGE_BOX },
     /* normally we wouldn't have to worry about unnecessary <space>, but
@@ -3279,7 +3319,7 @@ function rnd_otyp_by_namedesc(
     xtra_prob) { /* short */ /* add to item's chance of being chosen; non-zero causes * 0% random generation items to also be considered */
     const $frame = stack_frame(); try {
     let i, n = 0;
-    let validobjs = stack_array(short, NUM_OBJECTS);
+    let validobjs = stack_array(short, NUM_OBJECTS + EXT_MAX_OBJECTS);
     let zn, of;
     let check_of;
     let lo, hi, minglob, maxglob, prob, maxprob = 0;
@@ -3292,13 +3332,13 @@ function rnd_otyp_by_namedesc(
     minglob = GLOB_OF_GRAY_OOZE;
     maxglob = GLOB_OF_BLACK_PUDDING;
 
-    memset(addr_of(validobjs), 0, sizeof(array_of(short, NUM_OBJECTS)));
+    memset(addr_of(validobjs), 0, sizeof(array_of(short, NUM_OBJECTS + EXT_MAX_OBJECTS)));
     if (oclass) {
         lo = svb.bases[uchar(oclass)];
         hi = svb.bases[uchar(oclass) + 1] - 1;
     } else {
         lo = MAXOCLASSES; /* STRANGE_OBJECT + 1; */
-        hi = NUM_OBJECTS - 1;
+        hi = NUM_OBJECTS + ext_num_objects - 1; /* module object types too (API.md §2) */
     }
     /* FIXME:
      * When this spans classes (the !oclass case), the item
@@ -5488,11 +5528,14 @@ import {
 import { Is_rogue_level } from "./dungeon.h.macros.js";
 import { wizard } from "./flag.h.macros.js";
 import { BUFSZ, COLNO, FALSE, QBUFSZ, ROWNO, TRUE, boolean, coordxy } from "./global.h.js";
+import { EXT_MAX_OBJECTS } from "./global.h.js";
 import { Strlen, strcmpi } from "./global.h.macros.js";
 import {
     CORPSTAT_FEMALE, CORPSTAT_GENDER, CORPSTAT_HISTORIC, CORPSTAT_MALE, CORPSTAT_NEUTER,
     CORPSTAT_RANDOM, COST_CONTENTS, CXN_ARTICLE, CXN_NOCORPSE, CXN_NORMAL, CXN_NO_PFX, CXN_PFX_THE,
+    CXN_ADDGNDR,
     CXN_SINGULAR, FM_FMON, HAND, ONAME_NO_FLAGS, ONAME_WISH, RANDOM_TIN,
+    invlet_basic,
 } from "./hack.h.js";
 import { distu, max, min, plur, rn1, y_n } from "./hack.h.macros.js";
 import { Snprintf } from "./hacklib.h.macros.js";
@@ -5524,6 +5567,7 @@ import {
 } from "./objclass.h.macros.js";
 import {
     ACID_VENOM, AKLYS, ALCHEMY_SMOCK, AMULET_OF_ESP, AMULET_OF_GUARDING, AMULET_OF_YENDOR,
+    AMULET_OF_FLYING,
     AMULET_VERSUS_POISON, BAG_OF_TRICKS, BEARTRAP, BELL, BELL_OF_OPENING, BLACK_OPAL,
     BLINDING_VENOM, BOULDER, BRASS_LANTERN, BROADSWORD, BULLWHIP, CANDELABRUM_OF_INVOCATION,
     CANDY_BAR, CHEST, CLOAK_OF_DISPLACEMENT, CORPSE, CREAM_PIE, CRYSKNIFE, CRYSTAL_BALL, DIAMOND,
@@ -5538,9 +5582,12 @@ import {
     LUCKSTONE, MAGIC_HARP, MAGIC_LAMP, MAGIC_MARKER, MEAT_RING, MUMMY_WRAPPING, NUM_OBJECTS,
     OIL_LAMP, OPAL, ORANGE, ORCISH_SHIELD, PICK_AXE, PLATE_MAIL, POT_BOOZE, POT_OIL, POT_SLEEPING,
     POT_WATER, RIN_INCREASE_ACCURACY, RIN_PROTECTION_FROM_SHAPE_CHAN, ROBE, ROCK, RUBY, SACK,
+    RIN_GAIN_CONSTITUTION, RIN_GAIN_STRENGTH, RIN_INCREASE_DAMAGE,
     SAPPHIRE, SCALE_MAIL, SCR_BLANK_PAPER, SCR_CHARGING, SCR_MAIL, SHIELD_OF_REFLECTION,
+    SCR_IDENTIFY,
     SHORT_SWORD, SILVER_SABER, SKELETON_KEY, SLIME_MOLD, SMALL_SHIELD, SPE_BLANK_PAPER,
     SPE_BOOK_OF_THE_DEAD, SPE_NOVEL, STATUE, STRANGE_OBJECT, TALLOW_CANDLE, TIN, TIN_OPENER,
+    SPE_IDENTIFY,
     TOOLED_HORN, TOUCHSTONE, TOWEL, TRIPE_RATION, T_SHIRT, WAN_WISHING, WAX_CANDLE, WOODEN_HARP,
     YELLOW_DRAGON_SCALES, YELLOW_DRAGON_SCALE_MAIL,
 } from "./objects.h.js";
@@ -5582,6 +5629,7 @@ import {
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_sizeof, static_var,
 } from "../rt/locals.js";
+import { ext_artifact_known, ext_holds_nothing } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, elt, ptr_add, ptr_to, ref_of, sizeof_member, struct, struct_assign,
@@ -5594,6 +5642,7 @@ import { isok } from "./cmd.js";
 import { is_ice, is_lava, is_pool, is_pool_or_lava } from "./dbridge.js";
 import {
     cg, disp, flags, gd, gf, gm, gw, gx, hands_obj, iflags, program_state, svb, svc, svl, svm, svp,
+    gp,
     u, vowels,
 } from "./decl.js";
 import { docrt, feel_newsym } from "./display.js";
@@ -5628,6 +5677,7 @@ import { name_to_mon, name_to_monplus } from "./mondata.js";
 import { mons } from "./monst.js";
 import { observe_object } from "./o_init.js";
 import { objects } from "./objects.js";
+import { ext_otyp_like } from "./objects.js";
 import { ice_descr, waterbody_name } from "./pager.js";
 import { impossible, pline } from "./pline.js";
 import { body_part } from "./polyself.js";

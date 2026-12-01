@@ -1,4 +1,4 @@
-/* NetHack 5.0	allmain.c	$NHDT-Date: 1771213100 2026/02/15 19:38:20 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.286 $ */
+/* $NHDT-Header: NetHack 5.0 allmain.c 2026/08/23_22:51:13 NetHack-5.0:1.309 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -6,7 +6,7 @@
 /* various code that was replicated in *main.c */
 
 /*ARGSUSED*/
-export function early_init(argc, argv) { /* void */
+export function early_init(argc) { /* void */
     program_state_init();
 
     decl_globals_init();
@@ -139,7 +139,8 @@ const mvl_change = static_var("mvl_change", int, 0);
 export function moveloop_core() { /* void */
     let monscanmove = FALSE;
 
-    nhjs_moveloop_boundary(); /* a resumable point of the game */
+    nhjs_moveloop_boundary(); /* the host snapshots the game here and resumes from it
+                                 (js/phase2/session.js atBoundary(), js/host/game.js) */
 
     if (program_state.done_hup)
         end_of_input();
@@ -168,6 +169,11 @@ export function moveloop_core() { /* void */
             encumber_msg();
 
             svc.context.mon_moving = TRUE;
+            /* call terrain_effects during mon_moving phase */
+            if (gp.pending_terrain_effects) {
+                terrain_effects();
+                gp.pending_terrain_effects = no_terrain_effects;
+            }
             do {
                 monscanmove = movemon();
                 if (u.umovement >= NORMAL_SPEED)
@@ -507,6 +513,7 @@ export function moveloop_core() { /* void */
         nhl_pcall_handle(view_of(struct_lua_State, gl.luacore), 1, 0, _("moveloop_core"), NHLpa_panic);
         lua_settop(view_of(struct_lua_State, gl.luacore), 0);
     }
+    ext_end_turn(); /* extension hook end_turn (API.md §3), js/ext/host.js; every listener runs, no answer */
 }
 
 export function maybe_do_tutorial() { /* void */
@@ -516,6 +523,8 @@ export function maybe_do_tutorial() { /* void */
         return;
 
     if (ask_do_tutorial()) {
+        /* tut-1.lua turns on mention_decor; let that take effect */
+        heed_this_option(opt_mention_decor);
         assign_level(u.ucamefrom, u.uz);
         iflags.nofollowers = TRUE;
         schedule_goto(sp.dlevel, UTOTYPE_NONE,
@@ -524,19 +533,26 @@ export function maybe_do_tutorial() { /* void */
         vision_recalc(0);
         docrt();
         iflags.nofollowers = FALSE;
+    } else {
+        /* no tutorial, so okay to process mention_decor now */
+        rcfile_only_this_option(opt_mention_decor);
     }
 }
 
 export function moveloop(resuming) { /* void */
-    nhjs_moveloop_entry(resuming); /* does not return */
+    nhjs_moveloop_entry(resuming); /* the session driver (sys/c2js/nhjs_tty_api.c) runs
+                                      moveloop_start() and the loop; does not return */
+}
+
+/* what moveloop() does before its loop */
+export function moveloop_start(resuming) { /* void */
     moveloop_preamble(resuming);
 
     if (!resuming)
         maybe_do_tutorial();
 
-    for (;;) {
-        moveloop_core();
-    }
+    /* process one deferred option post-tutorial */
+    rcfile_only_this_option(opt_mention_decor);
 }
 
 function regen_pw(wtcap) { /* void */
@@ -668,7 +684,12 @@ export function init_sound_disp_gamewindows() { /* void */
 }
 
 export function newgame() { /* void */
-    let i;
+    const $frame = stack_frame(); try {
+    var i;
+
+    var last_reroll_time = stack_var(long);
+    var cur_reroll_time = stack_var(long);
+    var rerolls_this_second = 0;
 
     /* make sure welcome messages are given before noticing monsters */
     notice_mon_off();
@@ -684,6 +705,7 @@ export function newgame() { /* void */
         svm.mvitals[i].mvflags = mons[i].geno & G_NOCORPSE;
 
     init_objects(); /* must be before u_init() */
+    ext_load(); /* module loading (API.md, Module identity and loading), js/ext/host.js load(): installs the enabled modules, builds their types */
 
     flags.pantheon = -1; /* role_init() will reset this */
     role_init();         /* must be before init_dungeons(), u_init(),
@@ -692,6 +714,7 @@ export function newgame() { /* void */
     init_dungeons();  /* must be before u_init() to avoid rndmonst()
                        * creating odd monsters for any tins and eggs
                        * in hero's initial inventory */
+    ext_dungeons_made(); /* Replacing Sokoban (API.md §2), js/ext/host.js: the replaced branch's dungeon takes the definition's displayName; no answer */
     init_artifacts(); /* before u_init() in case $WIZKIT specifies
                        * any artifacts */
     u_init_misc();
@@ -719,7 +742,28 @@ export function newgame() { /* void */
     docrt();
     flush_screen(1);
     bot();
-    while (u.uroleplay.reroll && reroll_menu()) {
+
+    time(last_reroll_time);
+
+    $out_check_reroll_time: while (u.uroleplay.reroll && reroll_menu()) {
+        if (sysopt.maxrerollrate > 0) {
+        check_reroll_time: for (;;) { time(cur_reroll_time)
+;
+
+            if (last_reroll_time[0] != cur_reroll_time[0]) {
+                last_reroll_time[0] = cur_reroll_time[0];
+                rerolls_this_second = 1;
+            } else {
+                if (rerolls_this_second >= sysopt.maxrerollrate) {
+                    if (!paranoid_query(TRUE, _("Continue rerolling?")))
+                        break $out_check_reroll_time;
+                    continue check_reroll_time;
+                }
+                ++rerolls_this_second;
+            } break; }
+        }
+
+        ++u.uroleplay.numrerolls;
         u_init_inventory_attrs();
         bot();
     }
@@ -736,10 +780,9 @@ export function newgame() { /* void */
 
     urealtime.realtime = 0;
     urealtime.start_timing = getnow();
+    program_state.something_worth_saving++; /* useful data now exists */
 
     save_currentstate();
-
-    program_state.something_worth_saving++; /* useful data now exists */
 
     /* Success! */
     welcome(TRUE);
@@ -749,6 +792,7 @@ export function newgame() { /* void */
     else
         notice_all_mons(TRUE);
     return;
+    } finally { stack_pop($frame); }
 }
 
 /* show "welcome [back] to NetHack" message at program startup */
@@ -869,11 +913,13 @@ import {
     CQ_CANNED, CQ_REPEAT, ESCAPED, EXT_ENCUMBER, HVY_ENCUMBER, MOD_ENCUMBER, NHCB_END_TURN,
     NHCORE_MOVELOOP_TURN, NHCORE_RESTORE_OLD_GAME, NHCORE_START_NEW_GAME, NO_MM_FLAGS, POLY_NOFLAGS,
     RLOC_NOMSG, SLT_ENCUMBER, UNENCUMBERED,
+    no_terrain_effects,
 } from "./hack.h.js";
 import { rn1 } from "./hack.h.macros.js";
 import { G_NOCORPSE } from "./monflag.h.js";
 import { ismnum } from "./monst.h.macros.js";
 import { LOW_PM, NON_PM, NUMMONS, PM_WIZARD } from "./monsters.h.js";
+import { opt_mention_decor } from "./optlist.h.js";
 import { NORMAL_SPEED } from "./permonst.h.js";
 import { MON_AT, fmon, m_at } from "./rm.h.macros.js";
 import {
@@ -895,8 +941,11 @@ import { char, int, long, ord, sizeof, ulong, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { shl64 } from "../rt/int64.js";
 import { SIGINT, difftime, signal, sprintf } from "../rt/libc.js";
+import { time } from "../rt/libc.js";
 import { stack_array, static_var } from "../rt/locals.js";
+import { stack_var } from "../rt/locals.js";
 import { lua_getglobal, lua_pushstring, lua_settop } from "../rt/lua.js";
+import { ext_dungeons_made, ext_end_turn, ext_load } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { record_or_opaque, view_of } from "../rt/struct.js";
 import { check_leash, next_to_u } from "./apply.js";
@@ -904,10 +953,13 @@ import { init_artifacts, mkot_trap_warn } from "./artifact.js";
 import { change_luck, exerchk } from "./attrib.js";
 import { bot, status_eval_next_unhilite, status_initialize, timebot } from "./botl.js";
 import { friday_13th, getnow, night, phase_of_the_moon } from "./calendar.js";
+import { rcfile_only_this_option } from "./cfgfiles.js";
 import { cmdq_clear, dolookaround, end_of_input, enter_explore_mode, rhack } from "./cmd.js";
+import { paranoid_query } from "./cmd.js";
 import { is_pool } from "./dbridge.js";
 import {
     a11y, decl_globals_init, disp, flags, gc, gd, gh, gi, gl, gm, go, gu, gv, gw, gy, iflags,
+    gp,
     nhcb_counts, nhcb_name, program_state, program_state_init, svc, svd, svl, svm, svp, u,
     urealtime,
 } from "./decl.js";
@@ -942,12 +994,14 @@ import { mklev } from "./mklev.js";
 import { fumaroles, movebubbles } from "./mkmaze.js";
 import { clear_splitobjs, dobjsfree } from "./mkobj.js";
 import { mcalcdistress, mcalcmove, mnexto, movemon, see_nearby_monsters } from "./mon.js";
+import { terrain_effects } from "./mon.js";
 import { m_everyturn_effect } from "./monmove.js";
 import { mons, monst_globals_init } from "./monst.js";
 import { l_nhcore_call, l_nhcore_init, nhl_pcall_handle } from "./nhlua.js";
 import { init_objects } from "./o_init.js";
 import { objects_globals_init } from "./objects.js";
 import { ask_do_tutorial } from "./options.js";
+import { heed_this_option } from "./options.js";
 import { encumber_msg, pickup, reset_justpicked } from "./pickup.js";
 import { Norep, You, livelog_printf, pline, urgent_pline } from "./pline.js";
 import { polyself, rehumanize, set_uasmon, udeadinside, ugenocided } from "./polyself.js";
@@ -960,6 +1014,7 @@ import { activate_chosen_soundlib, dosounds } from "./sounds.js";
 import { age_spells } from "./spell.js";
 import { u_on_upstairs } from "./stairs.js";
 import { sys_early_init } from "./sys.js";
+import { sysopt } from "./sys.js";
 import { tele } from "./teleport.js";
 import { do_storms, nh_timeout } from "./timeout.js";
 import { initrack, settrack } from "./track.js";

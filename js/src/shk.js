@@ -1,4 +1,4 @@
-/* NetHack 5.0	shk.c	$NHDT-Date: 1736516428 2025/01/10 05:40:28 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.306 $ */
+/* $NHDT-Header: NetHack 5.0 shk.c 2026/10/18_12:54:26 NetHack-5.0:1.329 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -942,6 +942,16 @@ export function shop_keeper(rmno) { /* struct monst * */
                correct the underlying svr.rooms[].resident issue but... */
             return null;
         }
+    } else {
+        if (!level_status.shkready
+            && rmno >= ROOMOFFSET
+            && elt(svr.rooms, rmno - ROOMOFFSET).rtype >= SHOPBASE) {
+            let hmm = 1;
+    /* compiled out, as in release builds: this development-build check's
+       --More--s would otherwise interrupt recorded games */
+
+            (hmm);
+        }
     }
     return shkp;
 }
@@ -1492,7 +1502,8 @@ function menu_pick_pay_items(
     let pick_list = stack_var(ptr_to(struct_mi), null);
     let p, buf = stack_array(char, BUFSZ);
     let amt, largest_amt, save_quan;
-    let i, j, n, amt_width;
+    let i, j, n, amt_width, tmpglyph;
+    let tmpglyphinfo = stack_struct(struct_glyphinfo);
 
     struct_assign(any, cg.zeroany);
     win = create_nhwindow()(NHW_MENU);
@@ -1533,7 +1544,9 @@ function menu_pick_pay_items(
            isn't hallucinating; also, that would mess up the alignment */
         Snprintf(buf, sizeof(array_of(char, BUFSZ)), _("%*lld Zm, %s"), amt_width, amt, p);
         any.a_int = i + 1; /* +1: avoid 0 */
-        add_menu(win, nul_glyphinfo, any, 0, 0, ATR_NONE, NO_COLOR, buf,
+        tmpglyph = obj_to_glyph(otmp, rn2_on_display_rng);
+        map_glyphinfo(0, 0, tmpglyph, 0, tmpglyphinfo);
+        add_menu(win, tmpglyphinfo, any, 0, 0, ATR_NONE, NO_COLOR, buf,
                  MENU_ITEMFLAGS_NONE);
     }
 
@@ -1556,8 +1569,23 @@ function menu_pick_pay_items(
     } finally { stack_pop($frame); }
 }
 
+function buy_ok(obj) { /* int */
+    return (obj && obj.unpaid) ? GETOBJ_SUGGEST : GETOBJ_EXCLUDE;
+}
+
+/* Consume the inventory action's selection before any billing prompts. */
+export function ia_buy() { /* int */
+    let obj = getobj(_("buy"), buy_ok, GETOBJ_NOFLAGS);
+
+    return (obj && obj.unpaid) ? pay_for(obj) : ECMD_CANCEL;
+}
+
 /* the #pay command */
 export function dopay() { /* int */
+    return pay_for(null);
+}
+
+function pay_for(purchase) { /* int */
     const $frame = stack_frame(); try {
     var eshkp;
     var shkp;
@@ -1591,7 +1619,23 @@ export function dopay() { /* int */
             resident = shkp;
     }
 
-    proceed: { if (nxtm && nexttosk == 1) {
+    proceed: { if (purchase) {
+        if (!resident || !onbill(purchase, resident, TRUE)) {
+            pline(_("This item is not on this shop's bill."));
+            return ECMD_OK;
+        }
+        if (!m_next2u(resident) && !canspotmon(resident)) {
+            You(_("cannot see the shopkeeper to pay."));
+            return ECMD_OK;
+        }
+        if (ESHK(resident).debit) {
+            You(_("must settle your shop debt first."));
+            return ECMD_OK;
+        }
+        shkp = resident;
+        break proceed;
+    }
+    if (nxtm && nexttosk == 1) {
         shkp = nxtm;
         break proceed;
     }
@@ -1820,7 +1864,7 @@ export function dopay() { /* int */
     if (eshkp.billct) {
         var ibillct = make_itemized_bill(shkp, ibill);
 
-        if (!pay_billed_items(shkp, ibillct, ibill[0], stashed_gold, addr_of(paid)))
+        if (!pay_billed_items(shkp, ibillct, ibill[0], stashed_gold, addr_of(paid), purchase))
             pay_done = FALSE; /* skip thank you message */
     }
 
@@ -1852,6 +1896,10 @@ export function dopay() { /* int */
     } finally { stack_pop($frame); }
 }
 
+export function says() { /* const char * */
+    return Deaf() ? _("signs") : _("says");
+}
+
 /* for menustyle=Traditional, choose between paying for everything (by
    declining to itemize), asking item-by-item (by accepting itemization),
    or switch to selecting via menu (special 'm' answer at "Itemize? [ynq m]"
@@ -1864,7 +1912,8 @@ function pay_billed_items(
     ibillct,
     ibill,
     stashed_gold,
-    paid_p) { /* boolean */ /* output */
+    paid_p,
+    purchase) { /* boolean */ /* inventory action, or null for #pay */
     let bp;
     let otmp;
     let umoney;
@@ -1886,7 +1935,7 @@ function pay_billed_items(
                      /* note: will only get here for a single item, so
                         we can deduce that it is ibill[0] */
                      || ptr_add(ibill, 0).usedup == UndisclosedContainer);
-    if ((umoney + eshkp.credit) < cheapest_item(ibillct, ibill)) {
+    if (!purchase && (umoney + eshkp.credit) < cheapest_item(ibillct, ibill)) {
         You(_("don't have enough gold to buy%s the item%s %s."),
             more_than_one ? _(" any of") : _(""), plur(more_than_one ? 2 : 1),
             (ebillct > 1) ? _("you've picked") : _("on your bill"));
@@ -1906,7 +1955,21 @@ function pay_billed_items(
     /* this will loop for a second iteration iff not initially using a
        menu and player answers 'm' at custom ynq prompt */
     do {
-        if (via_menu /*&& more_than_one*/ ) {
+        if (purchase) {
+            /* A partly used stack can have two bill lines. */
+            let price = 0;
+
+            for (indx = 0; indx < ibillct; ++indx)
+                if (ptr_add(ibill, indx).obj == purchase) {
+                    ptr_add(ibill, indx).queuedpay = TRUE;
+                    price += ptr_add(ibill, indx).cost;
+                }
+            if (insufficient_funds(shkp, purchase, price))
+                return FALSE;
+            queuedpay = TRUE;
+            itemize = FALSE;
+            via_menu = FALSE;
+        } else if (via_menu /*&& more_than_one*/ ) {
             if (!menu_pick_pay_items(ibillct, ibill))
                 return TRUE;
             queuedpay = TRUE;
@@ -2999,16 +3062,16 @@ export function gem_learned(oindx) { /* void */
      */
     for (shkp = next_shkp(fmon(), TRUE); shkp;
          shkp = next_shkp(shkp.nmon, TRUE)) {
-        ct = ESHK(shkp).billct;
-        bp = ESHK(shkp).bill_p;
-        while (--ct >= 0) {
+        for (ct = ESHK(shkp).billct, bp = ESHK(shkp).bill_p; ct > 0;
+             --ct, bp = ptr_add(bp, 1)) {
+            /* used up items are on the billobjs list, which find_oid()
+               doesn't search, so they won't be found and aren't repriced */
             obj = find_oid(bp.bo_id);
-            if (!obj) /* shouldn't happen */
+            if (!obj)
                 continue;
             if ((oindx != STRANGE_OBJECT) ? (obj.otyp == oindx)
                                           : (obj.oclass == GEM_CLASS))
                 bp.price = get_cost(obj, shkp);
-            bp = ptr_add(bp, 1);
         }
     }
 }
@@ -3023,7 +3086,8 @@ export function alter_cost(
     let shkp;
     let new_price;
 
-    for (shkp = next_shkp(fmon(), TRUE); shkp; shkp = next_shkp(shkp, TRUE))
+    for (shkp = next_shkp(fmon(), TRUE); shkp;
+         shkp = next_shkp(shkp.nmon, TRUE))
         if ((bp = onbill(obj, shkp, TRUE)) != null) {
             new_price = !amt ? get_cost(obj, shkp) : (amt < 0) ? -amt : amt;
             if (new_price > bp.price || amt < 0) {
@@ -3549,7 +3613,7 @@ export function stolen_value(
             value += get_pricing_units(obj) * get_cost(obj, shkp[0]);
 
         if (Has_contents(obj)) {
-            let ininv = +(obj.where == OBJ_INVENT || obj.where == OBJ_FREE);
+            let ininv = +(obj.where == OBJ_INVENT);
 
             value += stolen_container(obj, shkp[0], 0, ininv);
             if (!ininv)
@@ -5447,7 +5511,7 @@ export function block_door(x, y) { /* boolean */
     let roomno = chars[in_rooms(x, y, SHOPBASE)];
     let shkp;
 
-    if (roomno < 0 || !(svr.rooms[roomno].rtype >= SHOPBASE))
+    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET))
         return FALSE;
     if (!IS_DOOR(levl()[x][y].typ))
         return FALSE;
@@ -5486,7 +5550,7 @@ export function block_entry(x, y) { /* boolean */
         return FALSE;
 
     roomno = chars[in_rooms(x, y, SHOPBASE)];
-    if (roomno < 0 || !(svr.rooms[roomno].rtype >= SHOPBASE))
+    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET))
         return FALSE;
     shkp = shop_keeper(char(roomno));
     if (!shkp || !inhishop(shkp))
@@ -5761,12 +5825,14 @@ import {
     WEAPON_CLASS,
 } from "./defsym.h.js";
 import { canspotmon } from "./display.h.macros.js";
+import { obj_to_glyph } from "./display.h.macros.js";
 import { MIGR_APPROX_XY } from "./dungeon.h.js";
 import {
     BUFSZ, COLNO, FALSE, LL_ACHIEVE, MAXULEV, PL_NSIZ, ROWNO, TRUE, boolean, coordxy,
 } from "./global.h.js";
 import {
     ARM, ARTICLE_THE, BOLT_LIM, COST_CONTENTS, COST_SINGLEOBJ, ECMD_CANCEL, ECMD_OK, ECMD_TIME, EYE,
+    GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, GETOBJ_SUGGEST,
     HAND, HEAD, HUNGRY, MENU_TRADITIONAL, MM_NOMSG, NECK, RLOC_MSG, RLOC_NOMSG, SELL_DONTSELL,
     SELL_NORMAL, invlet_basic,
 } from "./hack.h.js";
@@ -5823,6 +5889,7 @@ import {
 } from "./winprocs.h.macros.js";
 import {
     ATR_NONE, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, NHW_MENU, PICK_ANY, struct_any, struct_mi,
+    struct_glyphinfo,
 } from "./wintype.h.js";
 import { ACH_SHOP, TT_PIT } from "./you.h.js";
 import {
@@ -5860,10 +5927,11 @@ import { bot } from "./botl.js";
 import { isok, yn_function } from "./cmd.js";
 import {
     cg, disp, flags, ga, gb, gc, gf, gi, gk, gm, gr, gs, gt, gy, iflags, program_state, svl, svm,
+    level_status,
     svp, svr, u, ynaqchars,
 } from "./decl.js";
 import { holetime } from "./dig.js";
-import { canseemon, map_invisible, newsym, nul_glyphinfo, sensemon } from "./display.js";
+import { canseemon, map_glyphinfo, map_invisible, newsym, sensemon } from "./display.js";
 import { dropy } from "./do.js";
 import { Monnam, a_monnam, mon_nam, x_monnam, y_monnam } from "./do_name.js";
 import { migrate_to_level } from "./dog.js";
@@ -5879,6 +5947,7 @@ import {
 import { record_achievement } from "./insight.js";
 import {
     addinv, carrying, count_contents, count_unpaid, currency, freeinv, merge_choice, o_on, sobj_at,
+    getobj,
     update_inventory, xprname,
 } from "./invent.js";
 import { maybe_reset_pick, picking_at } from "./lock.js";
@@ -5906,6 +5975,7 @@ import {
 import { body_part, mbodypart, poly_gender } from "./polyself.js";
 import { move_special } from "./priest.js";
 import { rn2, rnd } from "./rnd.js";
+import { rn2_on_display_rng } from "./rnd.js";
 import { Hello } from "./role.js";
 import { Shknam, is_izchak, saleable, shkname, shtypes } from "./shknam.js";
 import { growl, set_voice, yelp } from "./sounds.js";

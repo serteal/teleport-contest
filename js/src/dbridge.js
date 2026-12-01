@@ -1,4 +1,4 @@
-/* NetHack 5.0	dbridge.c	$NHDT-Date: 1772771734 2026/03/05 20:35:34 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.70 $ */
+/* $NHDT-Header: NetHack 5.0 dbridge.c 2026/06/20_22:26:43 NetHack-5.0:1.76 $ */
 /*      Copyright (c) 1989 by Jean-Christophe Collet              */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -613,15 +613,27 @@ function do_entity(etmp) { /* void */
     if (relocates && !e_at(newx[0], newy[0])) { /* if e_at() entity = worm tail */
         do { if (showdebug(_(__FILE__))) { let save_plnmsg = iflags.last_msg; pline(_("Moving %s"), e_nam(etmp)); iflags.last_msg = save_plnmsg; } } while (0);
         if (!is_u(etmp)) {
-            remove_monster(etmp.ex, etmp.ey);
-            place_monster(etmp.emon, newx[0], newy[0]);
-            update_monster_region(etmp.emon);
+            if (etmp.edata == mons[PM_LONG_WORM_TAIL]) {
+                /* a tail segment can't be moved on its own (emon is the
+                   worm's head, elsewhere); it stays put and the survival
+                   check below decides what happens to the worm */
+                ;
+            } else if (etmp.emon.wormno) {
+                /* rloc_to() moves a worm's head and brings the tail */
+                rloc_to(etmp.emon, newx[0], newy[0]);
+            } else {
+                remove_monster(etmp.ex, etmp.ey);
+                place_monster(etmp.emon, newx[0], newy[0]);
+                update_monster_region(etmp.emon);
+            }
         } else {
             u.ux = newx[0];
             u.uy = newy[0];
         }
-        etmp.ex = newx[0];
-        etmp.ey = newy[0];
+        if (etmp.edata != mons[PM_LONG_WORM_TAIL]) {
+            etmp.ex = newx[0];
+            etmp.ey = newy[0];
+        }
         e_inview = e_canseemon(etmp);
     }
     do { if (showdebug(_(__FILE__))) { let save_plnmsg = iflags.last_msg; pline(_("Final disposition of %s"), e_nam(etmp)); iflags.last_msg = save_plnmsg; } } while (0);
@@ -1002,6 +1014,7 @@ import { update_monster_region } from "./region.js";
 import { rn2, rnd } from "./rnd.js";
 import { place_monster } from "./steed.js";
 import { enexto, teleds } from "./teleport.js";
+import { rloc_to } from "./teleport.js";
 import { deltrap, drown, lava_effects, t_at } from "./trap.js";
 import { block_point, does_block, unblock_point, vision_recalc } from "./vision.js";
 const __FILE__ = "dbridge.c";

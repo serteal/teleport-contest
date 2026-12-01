@@ -1,4 +1,4 @@
-/* NetHack 5.0	do_name.c	$NHDT-Date: 1737013431 2025/01/15 23:43:51 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.326 $ */
+/* $NHDT-Header: NetHack 5.0 do_name.c 2026/08/16_14:31:31 NetHack-5.0:1.342 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Pasi Kallinen, 2018. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -368,6 +368,7 @@ export function oname(
 
     if (lth)
         artifact_exists(obj, name, TRUE, oflgs);
+    ext_artifact_made(obj); /* content.artifacts identified (API.md §2), js/ext/host.js: such an artifact is identified but its curse status; no answer */
     if (obj.oartifact) {
         /* can't dual-wield with artifact as secondary weapon */
         if (obj == uswapwep)
@@ -1004,6 +1005,13 @@ export function noit_mon_nam(mtmp) { /* char * */
                     FALSE);
 }
 
+export function noit_or_your_mon_nam(mtmp) { /* char * */
+    return x_monnam(mtmp, ARTICLE_THE, 0,
+                    (has_mgivenname(mtmp) ? (SUPPRESS_SADDLE | SUPPRESS_IT)
+                                          : SUPPRESS_IT),
+                    FALSE);
+}
+
 /* in between noit_mon_nam() and mon_nam(); if the latter would pick "it",
    use "someone" (for humanoids) or "something" (for others) instead */
 export function some_mon_nam(mtmp) { /* char * */
@@ -1022,6 +1030,13 @@ export function Monnam(mtmp) { /* char * */
 
 export function noit_Monnam(mtmp) { /* char * */
     let bp = noit_mon_nam(mtmp);
+
+    chars[bp] = highc(chars[bp]);
+    return bp;
+}
+
+export function noit_or_your_Monnam(mtmp) { /* char * */
+    let bp = noit_or_your_mon_nam(mtmp);
 
     chars[bp] = highc(chars[bp]);
     return bp;
@@ -1598,6 +1613,7 @@ import {
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import { ext_artifact_made } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, array_of, ptr_add, ptr_to, ref_of, struct_assign } from "../rt/struct.js";
 import { alloc, dupstr, fmt_ptr } from "./alloc.js";

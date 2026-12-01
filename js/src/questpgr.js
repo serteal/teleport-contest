@@ -1,4 +1,4 @@
-/* NetHack 5.0	questpgr.c	$NHDT-Date: 1704043695 2023/12/31 17:28:15 $  $NHDT-Branch: keni-luabits2 $:$NHDT-Revision: 1.87 $ */
+/* $NHDT-Header: NetHack 5.0 questpgr.c 2026/09/30_14:47:34 NetHack-5.0:1.97 $ */
 /*      Copyright 1991, M. Stephenson                             */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -7,6 +7,8 @@
 export const QTEXT_FILE = "quest.lua";
 
 /* sometimes find_qarti(gi.invent), and gi.invent can be null */
+
+const questlua = static_var("questlua", ptr_to("struct_lua_State")); /* cached interpreter for quest/cuss text */
 
 export function quest_info(typ) { /* short */
     switch (typ) {
@@ -426,18 +428,23 @@ function com_pager_core(
     if (skip_pager(TRUE))
         return FALSE;
 
-    L = nhl_init(sbi);
-    compagerdone: { if (!L) {
-        if (showerror)
-            impossible(_("com_pager: nhl_init() failed"));
-        break compagerdone;
+    /* lazily create a private cached interpreter; quest.lua parses once */
+    compagerdone: { if (!questlua[0]) {
+        questlua[0] = nhl_init(sbi);
+        if (!questlua[0]) {
+            if (showerror)
+                impossible(_("com_pager: nhl_init() failed"));
+            break compagerdone;
+        }
+        if (!nhl_loadlua(questlua[0], _(QTEXT_FILE))) {
+            if (showerror)
+                impossible(_("com_pager: %s not found."), _(QTEXT_FILE));
+            nhl_done(questlua[0]);
+            questlua[0] = null;
+            break compagerdone;
+        }
     }
-
-    if (!nhl_loadlua(L, _(QTEXT_FILE))) {
-        if (showerror)
-            impossible(_("com_pager: %s not found."), _(QTEXT_FILE));
-        break compagerdone;
-    }
+    L = questlua[0];
 
     lua_settop(L, 0);
     lua_getglobal(L, _("questtext"));
@@ -553,9 +560,16 @@ function com_pager_core(
         free(synopsis);
     if (fallback_msgid)
         free(fallback_msgid);
-    nhl_done(L);
     return res;
     } finally { stack_pop($frame); }
+}
+
+/* free the cached quest/cuss interpreter at game end */
+export function free_questpager() { /* void */
+    if (questlua[0]) {
+        nhl_done(questlua[0]);
+        questlua[0] = null;
+    }
 }
 
 export function com_pager(msgid) { /* void */
@@ -618,6 +632,7 @@ import { char, int, ord, sizeof, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { free, sprintf, strcat, strchr, strcpy, strlen } from "../rt/libc.js";
 import { init_list, stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
+import { static_var } from "../rt/locals.js";
 import {
     lua_getfield, lua_getglobal, lua_gettable, lua_len, lua_pushinteger, lua_settop,
 } from "../rt/lua.js";

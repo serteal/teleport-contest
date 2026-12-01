@@ -1,4 +1,4 @@
-/* NetHack 5.0	decl.c	$NHDT-Date: 1736530208 2025/01/10 09:30:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.341 $ */
+/* $NHDT-Header: NetHack 5.0 decl.c 2026/10/18_12:54:26 NetHack-5.0:1.374 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2009. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -177,6 +177,7 @@ const g_init_a = static_struct("g_init_a", struct_instance_globals_a, {
 
     /* trap.c */
     acid_ctx: { dkn_boom: 0, unk_boom: 0, ctx_valid: FALSE }, /* acid_ctx */
+    articulo_mortis: 0,  /* articulo_mortis */
     havestate: TRUE, /* havestate*/
 });
 
@@ -287,6 +288,7 @@ const g_init_d = static_struct("g_init_d", struct_instance_globals_d, {
     decor_levitate_override: FALSE, /* decor_levitate_override */
     deferred_showpaths: FALSE, /* deferred_showpaths */
     deferred_showpaths_dir: 0,  /* deferred_showpaths_dir  */
+    disable_glyphname_hash_indices_prefill: FALSE, /* disable_glyphname_hash_indices_prefill */
     havestate: TRUE, /* havestate*/
 });
 
@@ -602,6 +604,8 @@ const g_init_p = static_struct("g_init_p", struct_instance_globals_p, {
     /* pline.c */
     pline_flags: 0, /* pline_flags */
     prevmsg: [], /* prevmsg */
+    /* mon.c */
+    pending_terrain_effects: no_terrain_effects, /* pending_terrain_effects */
     /* potion.c */
     potion_nothing: UNDEFINED_VALUE, /* potion_nothing */
     potion_unkn: UNDEFINED_VALUE, /* potion_unkn */
@@ -613,6 +617,13 @@ const g_init_p = static_struct("g_init_p", struct_instance_globals_p, {
     propellor: null, /* propellor */
     /* zap.c */
     poly_zapped: UNDEFINED_VALUE, /* poly_zap */
+    puzzling_criteria: 0,               /*  puzzling_criteria */
+    puzzling_ilets: [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    ],  /* puzzling_ilets[] */
+
     havestate: TRUE, /* havestate*/
 });
 
@@ -730,6 +741,8 @@ const g_init_u = static_struct("g_init_u", struct_instance_globals_u, {
     update_all: FALSE, /* update_all */
     /* decl.c */
     unweapon: FALSE, /* unweapon */
+    /* revision.c */
+    uplift_needed_rev0_to_rev1: 0, /* uplift_needed_rev0_to_rev1 */
     /* role.c */
     urole: { mnum: NON_PM, petnum: NON_PM, ldrnum: NON_PM, guardnum: NON_PM, neminum: NON_PM, enemy1num: NON_PM, enemy2num: NON_PM, enemy1sym: ord("\x00"), enemy2sym: ord("\x00"), questarti: STRANGE_OBJECT }, /* urole */
     urace: { mnum: NON_PM, mummynum: NON_PM, zombienum: NON_PM }, /* urace */
@@ -779,7 +792,9 @@ const g_init_w = static_struct("g_init_w", struct_instance_globals_w, {
     wportal: null, /* wportal */
     /* new */
     wsettings: { wdmode: wdmode_traditional, map_frame_color: NO_COLOR },       /* wsettings */
-    were_changes: 0,                                     /* were.c, allmain.c */
+    /* were.c, allmain.c */
+    were_changes: 0,                                     /* were_changes */
+    whitelist_shk: 0,                                     /* whitelist_shk */
     havestate: TRUE, /* havestate*/
 });
 
@@ -960,6 +975,7 @@ const init_svy = static_struct("init_svy", struct_instance_globals_saved_y, {
 });
 
 const init_program_state = static_struct("init_program_state", struct_sinfo, { gameover: 0 });
+const init_level_status = static_struct("init_level_status", struct_levelstatus, { making: 0 });
 
 export const ga = static_struct("ga", struct_instance_globals_a);
 export const gb = static_struct("gb", struct_instance_globals_b);
@@ -1008,6 +1024,7 @@ export const svw = static_struct("svw", struct_instance_globals_saved_w);
 export const svx = static_struct("svx", struct_instance_globals_saved_x);
 export const svy = static_struct("svy", struct_instance_globals_saved_y);
 export const program_state = static_struct("program_state", struct_sinfo);
+export const level_status = static_struct("level_status", struct_levelstatus);
 
 export const cg = static_struct("cg", struct_const_globals, {
     zeroobj: {}, /* zeroobj */
@@ -1018,6 +1035,10 @@ export const cg = static_struct("cg", struct_const_globals, {
 
 export function program_state_init() { /* void */
     struct_assign(program_state, init_program_state);
+}
+
+export function level_status_init() { /* void */
+    struct_assign(level_status, init_level_status);
 }
 
 export function decl_globals_init() { /* void */
@@ -1171,6 +1192,7 @@ import { COLNO, FALSE, MAXNROFROOMS, ROWNO, TRUE, phase_not_set } from "./global
 import {
     DIR_E, DIR_N, DIR_NE, DIR_NW, DIR_S, DIR_SE, DIR_SW, DIR_W, NUM_NHCB, N_DIRS, N_DIRS_Z,
     SELL_NORMAL, UNDEFINED_VALUE, struct_c_color_names, struct_c_common_strings, struct_sinfo,
+    no_terrain_effects, struct_levelstatus,
 } from "./hack.h.js";
 import { UNDEFINED_PTR } from "./hack.h.macros.js";
 import { NON_PM } from "./monsters.h.js";

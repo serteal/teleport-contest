@@ -1,4 +1,4 @@
-/* NetHack 5.0	hack.c	$NHDT-Date: 1763708572 2025/11/20 23:02:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.494 $ */
+/* $NHDT-Header: NetHack 5.0 hack.c 2026/06/20_16:30:50 NetHack-5.0:1.512 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Derek S. Ray, 2015. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -957,7 +957,8 @@ export function test_move(
                 } else if (Passes_walls() && !may_passwall(x, y)
                            && In_sokoban(u.uz)) {
                     /* soko restriction stays even after puzzle is solved */
-                    pline_The(_("Sokoban walls resist your ability."));
+                    pline_The(_("%s walls resist your ability."), /* Replacing Sokoban (API.md §2), js/ext/host.js: the branch's displayName without a leading The, else 0 */
+                              ext_branch_noun() ? ext_branch_noun() : _("Sokoban"));
                 } else if (flags.mention_walls) {
                     var glyph = back_to_glyph(x, y),
                         sym = glyph_is_cmap(glyph) ? glyph_to_cmap(glyph)
@@ -1614,7 +1615,7 @@ export function notice_mon(mtmp) { /* void */
             set_msg_xy(mtmp.mx, mtmp.my);
             You(_("%s %s."), canseemon(mtmp) ? _("see") : _("notice"),
                 x_monnam(mtmp,
-                     mtmp.mtame ? ARTICLE_YOUR
+                     (mtmp.mtame && !Hallucination()) ? ARTICLE_YOUR
                      : (!has_mgivenname(mtmp)
                         && !type_is_pname(mtmp.data)) ? ARTICLE_A
                      : ARTICLE_NONE,
@@ -2563,6 +2564,7 @@ function domove_core() { /* void */
     let chainx = stack_var(coordxy, 0), chainy = stack_var(coordxy, 0),
             ballx = stack_var(coordxy, 0), bally = stack_var(coordxy, 0);       /* ball&chain new positions */
     let bc_control = stack_var(int, 0);                 /* control for ball&chain */
+    let stepped;                        /* hero_step's answer (ext_hero_step) */
     let cause_delay = stack_var(boolean, FALSE),
             displaceu = stack_var(boolean, FALSE);          /* involuntary swap */
 
@@ -2685,15 +2687,26 @@ function domove_core() { /* void */
         }
 
         if (!test_move(u.ux, u.uy, x[0] - u.ux, y[0] - u.uy, DO_MOVE)) {
-            if (!svc.context.door_opened) {
+            if (!ext_hero_bump(u.ux, u.uy, x[0], y[0]) /* extension hook hero_bump (API.md §3), js/ext/host.js; 1: a listener scheduled a level change, the turn is spent */
+                && !svc.context.door_opened) {
                 svc.context.move = 0;
                 nomul(0);
             }
             return;
         }
 
+        /* extension hook hero_step (API.md §3), js/ext/host.js; 0 cancels the step, 2 a listener
+           moved the hero, 3 the square floats the hero (floatState: no swim check), 1 goes on */
+        stepped = ext_hero_step(u.ux, u.uy, x[0], y[0]);
+        if (!stepped) {
+            svc.context.move = 0;
+            nomul(0);
+            return;
+        } else if (stepped == 2) {
+            return;
+        }
         /* Is it dangerous to swim in water or lava? */
-        if (swim_move_danger(x[0], y[0])) {
+        if (stepped != 3 && swim_move_danger(x[0], y[0])) {
             svc.context.move = 0;
             nomul(0);
             return;
@@ -2767,6 +2780,7 @@ function domove_core() { /* void */
                 /* could skip this since we're about to call u_on_newpos() */
                 if (u.usteed)
                     u.usteed.mx = u.ux, u.usteed.my = u.uy;
+                nomul(0);
             }
         }
     }  /* mtmp != NULL */
@@ -3042,6 +3056,11 @@ export function set_uinwater(in_out) { /* void */
    returns true to skip rest of spoteffects */
 export function pooleffects(
     newspot) { /* boolean */ /* true if called by spoteffects */
+    /* floatState (API.md §2, export const definition), js/ext/host.js: 1 on the floating support, which keeps the hero dry */
+    if (is_pool(u.ux, u.uy) && ext_floats(u.ux, u.uy)) {
+        set_uinwater(0);
+        return FALSE;
+    }
     /* check for leaving water */
     if (u.uinwater) {
         let still_inwater = FALSE; /* assume we're getting out */
@@ -4430,6 +4449,7 @@ import { assert, free, memset, sprintf, strchr, strcmp, strcpy } from "../rt/lib
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_struct, static_var,
 } from "../rt/locals.js";
+import { ext_branch_noun, ext_floats, ext_hero_bump, ext_hero_step } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, elt, ptr_add, ptr_diff, ptr_to, ref_of, ref_to, sizeof_member, struct,

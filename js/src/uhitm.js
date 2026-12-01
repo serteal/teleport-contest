@@ -1,4 +1,4 @@
-/* NetHack 5.0	uhitm.c	$NHDT-Date: 1752823766 2025/07/17 23:29:26 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.477 $ */
+/* $NHDT-Header: NetHack 5.0 uhitm.c 2026/06/20_22:26:43 NetHack-5.0:1.505 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -435,6 +435,8 @@ export function do_attack(mtmp) { /* boolean */
         }
     }
 
+    if (!ext_attack_monster(mtmp, _("melee"), TRUE)) /* extension hooks attack_monster, hero_attack_monster (API.md §3), js/ext/host.js; 0 refuses the attack: do_attack() returns TRUE, the hero's turn spent with no blow */
+        return TRUE;
     /* possibly set in attack_checks;
        examined in known_hitum, called via hitum or hmonas below */
     go.override_confirmation = FALSE;
@@ -742,6 +744,9 @@ export function hmon(mon,
      dieroll) { /* boolean */
     let result, anger_guards;
 
+    if ((thrown == HMON_THROWN || thrown == HMON_KICKED)
+        && !ext_attack_monster(mon, _("projectile"), TRUE)) /* extension hooks attack_monster, hero_attack_monster (API.md §3), js/ext/host.js; 0 refuses the hit: no damage, hmon() returns TRUE (the monster lives) */
+        return TRUE;
     anger_guards = (mon.mpeaceful
                     && (mon.ispriest || mon.isshk || is_watch(mon.data)) ? 1 : 0);
     result = hmon_hitmon(mon, obj, thrown, dieroll);
@@ -825,8 +830,10 @@ function hmon_hitmon_weapon_ranged(
         if (!more_than_1)
             uwepgone(); /* set gu.unweapon */
         useup(obj);
-        if (!more_than_1)
+        if (!more_than_1) {
             obj = null;
+            hmd.obj_gone = TRUE;
+        }
         hmd.hittxt = TRUE;
         if (hmd.mdat != mons[PM_SHADE])
             hmd.dmg++;
@@ -1042,6 +1049,7 @@ function hmon_hitmon_misc_obj(
             change_luck(-2);
             useup(obj);
             obj = null;
+            hmd.obj_gone = TRUE;
             hmd.unarmed = FALSE; /* avoid obj==0 confusion */
             hmd.get_dmg_bonus = FALSE;
             hmd.hittxt = TRUE;
@@ -1107,7 +1115,7 @@ function hmon_hitmon_misc_obj(
                   : _("petrifying"),
                   plur(cnt));
             obj.known = 1; /* (not much point...) */
-            do { if (hmd.thrown) obfree(obj, null); else useupall(obj); obj = null; } while (0);
+            do { if (hmd.thrown) obfree(obj, null); else useupall(obj); obj = null; hmd.obj_gone = TRUE; } while (0);
             if (!munstone(mon, TRUE))
                 minstapetrify(mon, TRUE);
             if (resists_ston(mon))
@@ -1138,14 +1146,14 @@ function hmon_hitmon_misc_obj(
                 if (hmd.thrown)
                     place_object(obj, mon.mx, mon.my);
             } else if (obj.corpsenm == PM_PYROLISK) {
-                do { if (hmd.thrown) obfree(obj, null); else useupall(obj); obj = null; } while (0);
+                do { if (hmd.thrown) obfree(obj, null); else useupall(obj); obj = null; hmd.obj_gone = TRUE; } while (0);
                 explode(mon.mx, mon.my, -11, d(3, 6), 0, EXPL_FIERY);
                 hmd.doreturn = TRUE;
                 hmd.retval = +!DEADMONSTER(mon);
                 return;
             } else {
                 pline(_("Splat!"));
-                do { if (hmd.thrown) obfree(obj, null); else useupall(obj); obj = null; } while (0);
+                do { if (hmd.thrown) obfree(obj, null); else useupall(obj); obj = null; hmd.obj_gone = TRUE; } while (0);
                 exercise(A_WIS, FALSE);
             }
         }
@@ -1204,8 +1212,10 @@ function hmon_hitmon_misc_obj(
             else
                 useup(obj);
 
-            if (!more_than_1)
+            if (!more_than_1) {
                 obj = null;
+                hmd.obj_gone = TRUE;
+            }
         }
         hmd.hittxt = TRUE;
         hmd.get_dmg_bonus = FALSE;
@@ -1227,8 +1237,10 @@ function hmon_hitmon_misc_obj(
             else
                 useup(obj);
 
-            if (!more_than_1)
+            if (!more_than_1) {
                 obj = null;
+                hmd.obj_gone = TRUE;
+            }
         }
         hmd.hittxt = TRUE;
         hmd.get_dmg_bonus = FALSE;
@@ -1447,6 +1459,7 @@ function hmon_hitmon_jousting(
         /* minor side-effect: broken lance won't split puddings */
         useup(obj);
         obj = null;
+        hmd.obj_gone = TRUE;
     }
     if (mhurtle_to_doom(mon, hmd.dmg, ref_of(hmd, "mdat")))
         hmd.already_killed = TRUE;
@@ -1668,9 +1681,14 @@ function hmon_hitmon(
     hmd.dryit = FALSE;
     hmd.doreturn = FALSE;
     hmd.retval = FALSE;
+    hmd.obj_gone = FALSE;
     chars[hmd.saved_oname + 0] = ord('\0');
 
     hmon_hitmon_do_hit(hmd, mon, obj);
+    /* the helpers get obj by value; if one of them used it up, our own
+       copy of the pointer is left pointing at freed memory */
+    if (hmd.obj_gone)
+        obj = null;
     if (hmd.doreturn)
         return hmd.retval;
 
@@ -1702,6 +1720,8 @@ function hmon_hitmon(
 
     if (hmd.jousting) {
         hmon_hitmon_jousting(hmd, mon, obj);
+        if (hmd.obj_gone) /* lance shattered */
+            obj = null;
     } else if (hmd.unarmed && hmd.dmg > 1 && !thrown && !obj && !Upolyd()) {
         hmon_hitmon_stagger(hmd, mon, obj);
     } else if (!hmd.unarmed && hmd.dmg > 1 && !thrown && !Upolyd()
@@ -6332,6 +6352,7 @@ import {
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import { ext_attack_monster } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { array_of, elt, ptr_to, ref_of, struct_assign } from "../rt/struct.js";
 import { snuff_lit } from "./apply.js";

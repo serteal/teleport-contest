@@ -1,4 +1,4 @@
-/* NetHack 5.0	options.c	$NHDT-Date: 1737556914 2025/01/22 06:41:54 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.753 $ */
+/* $NHDT-Header: NetHack 5.0 options.c 2026/09/30_14:47:34 NetHack-5.0:1.799 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2008. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -365,7 +365,6 @@ export function parseoptions(
     let retval = TRUE;
 
     duplicate[0] = FALSE;
-    using_alias[0] = FALSE;
     go.opt_initial = tinitial;
     go.opt_from_file = tfrom_file;
     /*
@@ -384,6 +383,8 @@ export function parseoptions(
         if (!parseoptions(op, go.opt_initial, go.opt_from_file))
             retval = FALSE;
     }
+    /* reset after the recursion; a later element may have used an alias */
+    using_alias[0] = FALSE;
     if (strlen(opts) > Math.trunc(BUFSZ / 2)) {
         config_error_add(_("Option too long, max length is %i characters"),
                          Math.trunc(BUFSZ / 2));
@@ -416,6 +417,7 @@ export function parseoptions(
         got_match = FALSE;
 
         if (allopt[i].pfx) {
+            assert(allopt[i].name != (0));
             if (str_start_is(opts, allopt[i].name, TRUE)) {
                 matchidx = i;
                 got_match = pfx_match = TRUE;
@@ -1968,6 +1970,26 @@ function optfn_menustyle(
     return optn_ok;
 }
 
+function optfn_mods(
+    optidx, req, negated,
+    opts, op) { /* int */
+    let err;
+
+    if (req == do_set) {
+        /* the mods option (API.md, The mods option), js/ext/host.js: each call gives the next error, 0 after the last */
+        op = string_for_opt(opts, TRUE);
+        for (err = ext_mods_option(negated ? _("") : op); err;
+             err = ext_mods_option(0))
+            config_error_add(_("%s"), err);
+        return optn_ok;
+    }
+    if (req == get_val || req == get_cnf_val) {
+        strcpy(opts, ext_mods_value() ? ext_mods_value() : _("")); /* js/ext/host.js: the enabled modules, 0 with none configured */
+        return optn_ok;
+    }
+    return optn_ok;
+}
+
 function optfn_monsters(
     optidx, req, negated,
     opts, op) { /* int */
@@ -2524,7 +2546,8 @@ function optfn_perminv_mode(
                     }
 
                     iflags.perminv_mode = uchar(i);
-                    iflags.perm_invent = TRUE;
+                    /* "none" means perm_invent is off */
+                    iflags.perm_invent = +(i != InvOptNone);
                     break;
                 }
             }
@@ -4778,8 +4801,13 @@ function handler_disclose() { /* int */
     start_menu()(tmpwin, MENU_BEHAVE_STANDARD);
     struct_assign(any, cg.zeroany);
     for (i = 0; i < NUM_DISCLOSURE_OPTIONS; i++) {
-        sprintf(buf, _("%-12s[%c%c]"), disclosure_names[i], chars[flags.end_disclose + i], chars[disclosure_options + i])
+        if (iflags.menu_tab_sep) {
+            sprintf(buf, _("%s\t[%c%c]"), disclosure_names[i], chars[flags.end_disclose + i], chars[disclosure_options + i])
 ;
+        } else {
+            sprintf(buf, _("%-12s[%c%c]"), disclosure_names[i], chars[flags.end_disclose + i], chars[disclosure_options + i])
+;
+        }
         any.a_int = i + 1;
         add_menu(tmpwin, nul_glyphinfo, any, chars[disclosure_options + i],
                  0, ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
@@ -5651,7 +5679,7 @@ function handler_versinfo() { /* int */
     add_menu(tmpwin, nul_glyphinfo, any, ord('b'), n + ord('0'), ATR_NONE, NO_COLOR,
              (have_branch ? _("development branch")
 
-                          : _("(not applicable)")
+                          : _("(not available)")
 
               ), (vi & n) ? MENU_ITEMFLAGS_SELECTED : MENU_ITEMFLAGS_NONE);
 
@@ -6011,6 +6039,8 @@ export function txt2key(txt) { /* uchar */
         return ord(' ');
     if (!strcmp(txt, _("<esc>")))
         return ord('\x1b');
+    if (!strcmp(txt, _("<del>"))) /* key2txt() writes it for #saveoptions */
+        return ord('\x7f');
 
     /* handle things like \b and \7 and \mX */
     if (chars[txt] == ord('\\')) {
@@ -6167,8 +6197,14 @@ export function initoptions_init() { /* void */
             gc.cmdline_windowsys = 0;
     }
 
-    /* make any symbol parsing quicker */
-    if (!glyphid_cache_status())
+    /* make any symbol parsing quicker, but only if
+     * gd.disable_glyphname_hash_indices_prefill is not set to TRUE */
+
+    /* Skip on classic Mac OS — the prefill iterates thousands of glyphs
+       (Sprintf + hash insertions), taking ~2 minutes on a 68030.  Lazy
+       lookup on first use is cheaper; the cache is only needed for glyph
+       name lookups in config files. */
+    if (!glyphid_cache_status() && !gd.disable_glyphname_hash_indices_prefill)
         fill_glyphid_cache();
 
     /* set up the command parsing */
@@ -6316,6 +6352,7 @@ export function initoptions_init() { /* void */
 export function initoptions_finish() { /* void */
    let sym = 0;
 
+    disregard_this_option(opt_mention_decor);  /* defer this */
     rcfile();
 
     fruitadd(svp.pl_fruit, null);
@@ -6691,7 +6728,7 @@ function query_msgtype() { /* int */
     } finally { stack_pop($frame); }
 }
 
-function msgtype_add(typ, pattern) { /* boolean */
+export function msgtype_add(typ, pattern) { /* boolean */
     const $frame = stack_frame(); try {
     let re_error = static_var("msgtype_add.re_error", ptr_to(char), _("MSGTYPE regex error"));
     let tmp = view_of(struct_plinemsg_type, addr_of(alloc(sizeof(struct_plinemsg_type))));
@@ -8366,6 +8403,8 @@ export function option_help() { /* void */
         if ((is_wc_option(optname) && !wc_supported(optname))
             || (is_wc2_option(optname) && !wc2_supported(optname)))
             continue;
+        if (!strcmp(optname, _("mods")) && !ext_mods_value()) /* the mods option (API.md), js/ext/host.js: 0 with no module configured */
+            continue;
         sprintf(buf2, _("`%s'"), optname);
         Snprintf(buf, sizeof(array_of(char, BUFSZ)), _("%-20s - %s%c"), buf2, allopt[i].descr, allopt[i + 1].name ? ord(',') : ord('.'))
 ;
@@ -8993,6 +9032,9 @@ function enhance_menu_text(
 export function heed_all_options() { /* void */
     let i;
 
+    /* ensure OPTIONS= lines are enabled */
+    heed_this_config_statement(0); /* index 0 == OPTIONS */
+
     for (i = 0; i < OPTCOUNT; i++)
         allopt[i].disregarded = FALSE;
 }
@@ -9005,6 +9047,9 @@ export function disregard_all_options() { /* void */
 }
 
 export function heed_this_option(optidx) { /* void */
+    /* ensure OPTIONS= lines are enabled */
+    heed_this_config_statement(0);  /* index 0 == OPTIONS */
+
     if (optidx >= 0 && optidx < OPTCOUNT)
          allopt[optidx].disregarded = FALSE;
 }
@@ -9084,6 +9129,7 @@ import {
     opt_menu_overlay, opt_menu_previous_page, opt_menu_search, opt_menu_select_all,
     opt_menu_select_page, opt_menu_shift_left, opt_menu_shift_right, opt_menu_tab_sep,
     opt_menucolors, opt_menuinvertmode, opt_menustyle, opt_mon_movement, opt_monpolycontrol,
+    opt_mods,
     opt_monsters, opt_montelecontrol, opt_mouse_support, opt_msg_window, opt_msghistory, opt_name,
     opt_news, opt_nudist, opt_null, opt_number_pad, opt_o_autocomplete, opt_o_autopickup_exceptions,
     opt_o_bind_keys, opt_o_menu_colors, opt_o_message_types, opt_o_status_cond,
@@ -9101,6 +9147,7 @@ import {
     opt_terrainstatus, opt_tile_file, opt_tile_height, opt_tile_width, opt_tiled_map, opt_time,
     opt_timed_delay, opt_tips, opt_tombstone, opt_toptenwin, opt_traps, opt_travel,
     opt_travel_debug, opt_tutorial, opt_use_darkgray, opt_use_inverse, opt_use_truecolor,
+    opt_undo,
     opt_vary_msgcount, opt_verbose, opt_versinfo, opt_voices, opt_vt_sounddata, opt_vt_tiledata,
     opt_warnings, opt_weaponstatus, opt_whatis_coord, opt_whatis_filter, opt_whatis_menu,
     opt_whatis_moveskip, opt_windowborders, opt_windowcolors, opt_windowtype, opt_wizmgender,
@@ -9152,6 +9199,7 @@ import {
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import { ext_mods_option, ext_mods_value } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, ptr_add, ptr_to, ref_of, ref_to, sizeof_member, struct, struct_assign,
@@ -9168,6 +9216,7 @@ import { yyyymmddhhmmss } from "./calendar.js";
 import {
     assure_syscf_file, config_error_add, config_error_done, config_error_init,
     config_unmatched_ignored, get_configfile, rcfile, read_config_file,
+    heed_this_config_statement,
 } from "./cfgfiles.js";
 import {
     all_options_autocomplete, bind_key, bind_mousebtn, bind_specialkey, cmd_from_func,
@@ -9722,7 +9771,7 @@ function allopt_init_records() {
            descr: _("enable the mail daemon"), initval: On },
     { name: _("map_mode"), section: OptS_Advanced, expectedbuf: 20, idx: opt_map_mode,
         setwhere: set_gameview, opttyp: CompOpt,
-                negateok: Yes, valok: Yes, dupeok: No, pfx: No, opt_in_out: opt_in,
+                negateok: Yes, valok: Yes, dupeok: Yes, pfx: No, opt_in_out: opt_in,
         optfn: optfn_map_mode, alias: NoAlias(), descr: _("map display mode under Windows"),
         initval: Off, has_handler: No },
     { name: _("mention_decor"), section: OptS_Advanced, idx: opt_mention_decor, setwhere: set_in_game,
@@ -9869,6 +9918,11 @@ function allopt_init_records() {
            negateok: Yes, valok: No, dupeok: No, pfx: No, termpref: Term_False, opt_in_out: opt_in,
         addr: addr_of(ref_of(iflags, "mon_telecontrol")), optfn: optfn_boolean, alias: NoAlias(),
            descr: _("control monster teleport destinations"), initval: Off },
+    { name: _("mods"), section: OptS_Advanced, expectedbuf: BUFSZ, idx: opt_mods,
+        setwhere: set_in_config, opttyp: CompOpt,
+                negateok: Yes, valok: Yes, dupeok: No, pfx: No, opt_in_out: opt_in,
+        optfn: optfn_mods, alias: NoAlias(),
+                descr: _("extension modules to enable"), initval: Off, has_handler: No },
     { name: _("monsters"), section: OptS_Advanced, expectedbuf: MAXMCLASSES, idx: opt_monsters,
         setwhere: set_in_config, opttyp: CompOpt,
                 negateok: No, valok: Yes, dupeok: No, pfx: No, opt_in_out: opt_in,
@@ -10309,6 +10363,11 @@ function allopt_init_records() {
         opt_in_out: opt_out, addr: addr_of(ref_of(flags, "tutorial")), optfn: optfn_boolean,
         alias: NoAlias(),
            descr: _("ask if you want the tutorial"), initval: On },
+    { name: _("undo"), section: OptS_Advanced, idx: opt_undo, setwhere: set_in_game, opttyp: BoolOpt,
+           negateok: Yes, valok: No, dupeok: No, pfx: No, termpref: Term_False,
+        opt_in_out: opt_out, addr: addr_of(ref_of(iflags, "undo")), optfn: optfn_boolean,
+        alias: NoAlias(),
+           descr: _("^Z, #undo and #redo take back moves"), initval: On },
     { name: _("use_darkgray"), section: OptS_Advanced, idx: opt_use_darkgray, setwhere: set_in_config,
         opttyp: BoolOpt,
            negateok: Yes, valok: No, dupeok: No, pfx: No, termpref: Term_False,

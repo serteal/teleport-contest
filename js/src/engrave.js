@@ -1,4 +1,4 @@
-/* NetHack 5.0	engrave.c	$NHDT-Date: 1737345573 2025/01/19 19:59:33 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.165 $ */
+/* $NHDT-Header: NetHack 5.0 engrave.c 2026/06/20_22:26:43 NetHack-5.0:1.181 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -16,6 +16,7 @@ const struct__doengrave_ctx = struct("struct__doengrave_ctx", {
     disprefresh: boolean,
     frosted: boolean,
     adding: boolean,
+    hero_told_it_vanished: boolean,
 
     ret: int,
     type: int,
@@ -512,6 +513,7 @@ function doengrave_ctx_init(de) { /* void */
     de.zapwand = FALSE;
     de.disprefresh = FALSE;
     de.adding = FALSE;
+    de.hero_told_it_vanished = FALSE;
 
     de.ret = ECMD_OK;
     de.type = DUST;
@@ -623,17 +625,21 @@ function doengrave_sfx_item_WAN(de) { /* void */
     case WAN_CANCELLATION:
     case WAN_MAKE_INVISIBLE:
         if (de.oep && de.oep.engr_type != HEADSTONE) {
-            if (!Blind())
+            if (!Blind()) {
                 pline_The(_("engraving on the %s vanishes!"),
                           surface(u.ux, u.uy));
+                de.hero_told_it_vanished = TRUE;
+            }
             de.dengr = TRUE;
         }
         break;
     case WAN_TELEPORTATION:
         if (de.oep && de.oep.engr_type != HEADSTONE) {
-            if (!Blind())
+            if (!Blind()) {
                 pline_The(_("engraving on the %s vanishes!"),
                           surface(u.ux, u.uy));
+                de.hero_told_it_vanished = TRUE;
+            }
             de.teleengr = TRUE;
         }
         break;
@@ -1011,12 +1017,28 @@ export function doengrave() { /* int */
         rloc_engr(de.oep);
         de.oep.eread = 0;
         de.oep.erevealed = 0;
+        /* The old engraving indicator is probably still showing
+         * if, for example, the hero is invisible. Get rid of it
+         * right now, if the player has already been told that
+         * it vanished.
+         */
+        if (de.hero_told_it_vanished)
+            newsym(u.ux, u.uy);
+
         de.disprefresh = TRUE;
         de.oep = null;
     }
     if (de.dengr) {
         del_engr(de.oep);
         de.oep = null;
+        /* The old engraving indicator is probably still showing
+         * if, for example, the hero is invisible. Get rid of it
+         * right now, if the player has already been told that
+         * it vanished.
+         */
+        if (de.hero_told_it_vanished)
+            newsym(u.ux, u.uy);
+
         de.disprefresh = TRUE;
     }
     /* Something has changed the engraving here */
@@ -1534,7 +1556,7 @@ export function rest_engravings(nhfp) { /* void */
     while (1) {
         sfi_unsigned(nhfp, lth, _("engraving-engr_alloc"));
         if (lth[0] == 0)
-            return;
+            break;
         ep = newengr(lth[0]);
         Sfi_engr(nhfp, ep, _("engraving"));
         szeach = ep.engr_szeach;
@@ -1558,6 +1580,17 @@ export function rest_engravings(nhfp) { /* void */
          * normal levels as the player must have finished engraving
          * to be able to move again */
         ep.engr_time = svm.moves;
+    }
+    /* the loop above prepends, reversing saved order; reverse once so
+       the restored chain matches the order that was written */
+    {
+        let eprev = null, ecur = head_engr, enxt;
+
+        while (ecur) {
+            enxt = ecur.nxt_engr, ecur.nxt_engr = eprev;
+            eprev = ecur, ecur = enxt;
+        }
+        head_engr = eprev;
     }
     } finally { stack_pop($frame); }
 }

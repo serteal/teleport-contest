@@ -1,4 +1,4 @@
-/* NetHack 5.0	getpos.c	$NHDT-Date: 1763708572 2025/11/20 23:02:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.6 $ */
+/* $NHDT-Header: NetHack 5.0 getpos.c 2026/06/20_22:26:43 NetHack-5.0:1.14 $ */
 /*-Copyright (c) Pasi Kallinen, 2023. */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -688,6 +688,7 @@ function getpos_refresh() { /* void */
 export function getpos(ccp, force, goal) { /* int */
     const $frame = stack_frame(); try {
     let $goto = null; var mMoOdDxX_def = static_array("getpos.mMoOdDxX_def", int, null, [ NHKF_GETPOS_MON_NEXT, NHKF_GETPOS_MON_PREV, NHKF_GETPOS_OBJ_NEXT, NHKF_GETPOS_OBJ_PREV, NHKF_GETPOS_DOOR_NEXT, NHKF_GETPOS_DOOR_PREV, NHKF_GETPOS_UNEX_NEXT, NHKF_GETPOS_UNEX_PREV, NHKF_GETPOS_INTERESTING_NEXT, NHKF_GETPOS_INTERESTING_PREV, NHKF_GETPOS_VALID_NEXT, NHKF_GETPOS_VALID_PREV ]), cq = stack_struct(struct__cmd_queue), pick_chars = stack_array(char, 6), mMoOdDxX = stack_array(char, 13), sidx = stack_var(int), cx = stack_var(coordxy), cy = stack_var(coordxy), tx = stack_var(coordxy), ty = stack_var(coordxy), garr = stack_array(ptr_to(struct_nhcoord), NUM_GLOCS), gcount = stack_array(int, NUM_GLOCS), gidx = stack_array(int, NUM_GLOCS), view_filters = static_array("getpos.view_filters", ptr_to(char), NUM_GFILTER, [ _("Not limiting targets"), _("Limiting targets to those in sight"), _("Limiting targets to those in same area") ]), tmpcrd = stack_struct(struct_nhcoord), matching = stack_array(char, MAXPCHARS), note = stack_array(char, QBUFSZ);
+    var nhjs_loop = stack_array(int, 3);
     const struct___anon1 = struct("getpos.struct___anon1", {
         nhkf: int, ret: int,
     }); var pick_chars_def = static_array("getpos.pick_chars_def", struct___anon1, null, [
@@ -712,6 +713,7 @@ export function getpos(ccp, force, goal) { /* int */
     var udx = u.dx, udy = u.dy, udz = u.dz;
     var dx, dy;
     var rushrun = FALSE;
+    init_list(nhjs_loop, []); /* resume point: iterations, msg_given, show_goal_msg */
 
     /* temporary? if we have a queued direction, return the adjacent spot
        in that direction */
@@ -758,6 +760,11 @@ export function getpos(ccp, force, goal) { /* int */
 
     lock_mouse_buttons(TRUE);
     exitgetpos: { $out_do_rushrun: for (;;) {
+        nhjs_loop[1] = msg_given, nhjs_loop[2] = show_goal_msg;
+        /* loop resume point 1 (js/phase2/loop-resume.js): 1 when the host has
+           moved the game on to a later iteration, with its locals in nhjs_loop */
+        if (nhjs_loop_top(1, nhjs_loop))
+            msg_given = nhjs_loop[1], show_goal_msg = nhjs_loop[2];
         if (show_goal_msg) {
             pline(_("Move cursor to %s:"), goal);
             curs()(WIN_MAP, cx[0], cy[0]);
@@ -1132,3 +1139,4 @@ import {
 } from "./selvar.js";
 import { t_at } from "./trap.js";
 import { add_menu, select_menu } from "./windows.js";
+import { nhjs_loop_top } from "../sys/c2js/nhjs_tty_api.js";

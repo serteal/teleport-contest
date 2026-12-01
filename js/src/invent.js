@@ -1,4 +1,4 @@
-/* NetHack 5.0	invent.c	$NHDT-Date: 1762680996 2025/11/09 01:36:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.543 $ */
+/* $NHDT-Header: NetHack 5.0 invent.c 2026/06/20 16:30:52 NetHack-5.0:1.569 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Derek S. Ray, 2015. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -1370,7 +1370,7 @@ const currencies = static_array("currencies", ptr_to(char), null, [
     _("cirbozoid"),             /* Starslip */
     _("credit chit"),           /* Deus Ex */
     _("cubit"),                 /* Battlestar Galactica */
-    _("Flanian Pobble Bead"),   /* The Hitchhiker's Guide to the Galaxy */
+    _("Flainian Pobble Bead"),  /* The Hitchhiker's Guide to the Galaxy */
     _("fretzer"),               /* Jules Verne */
     _("imperial credit"),       /* Star Wars */
     _("Hong Kong Luna Dollar"), /* The Moon is a Harsh Mistress */
@@ -2332,7 +2332,7 @@ export function reroll_menu() { /* boolean */
     let otmp;
     let tmpglyph;
     let tmpglyphinfo = stack_struct(struct_glyphinfo);
-    let option;
+    let option = ord('n');
     let buf = stack_array(char, BUFSZ);
 
     win = create_nhwindow()(NHW_MENU);
@@ -2344,9 +2344,9 @@ export function reroll_menu() { /* boolean */
              ATR_NONE, NO_COLOR, _("start the game with this character"),
              MENU_ITEMFLAGS_NONE);
     any.a_char = ord('y');
+    strcpy(buf, _("reroll another character"));
     add_menu(win, nul_glyphinfo, any, flags.lootabc ? 0 : ord('r'), 0,
-             ATR_NONE, NO_COLOR, _("reroll another character"),
-             MENU_ITEMFLAGS_NONE);
+             ATR_NONE, NO_COLOR, buf, MENU_ITEMFLAGS_NONE);
     any.a_char = 0;
     add_menu(win, nul_glyphinfo, any, 0, 0, ATR_NONE, NO_COLOR, _(""),
              MENU_ITEMFLAGS_NONE);
@@ -2382,11 +2382,7 @@ export function reroll_menu() { /* boolean */
     }
     destroy_nhwindow()(win);
 
-    if (option == ord('y')) {
-        ++u.uroleplay.numrerolls;
-        return TRUE;
-    }
-    return FALSE;
+    return +(option == ord('y'));
     } finally { stack_pop($frame); }
 }
 
@@ -2471,6 +2467,51 @@ export function count_unidentified(objchn) { /* int */
         if (not_fully_identified(obj))
             ++unid_cnt;
     return unid_cnt;
+}
+
+/* mark the puzzling items */
+export function check_for_puzzling_nonmerge(objchn) { /* int */
+    const $frame = stack_frame(); try {
+    let i, k, idx, puzzling_cnt = 0, ilet, mnums = stack_array(int, invlet_basic + 1),
+                gndr = stack_array(int, invlet_basic + 1);
+    let obj;
+    let at_least_one = FALSE;
+
+    gp.puzzling_criteria = 0;
+    for (i = 0; i < invlet_basic + 1; ++i)
+        chars[gp.puzzling_ilets + i] = mnums[i] = gndr[i] = 0;
+
+    for (obj = objchn; obj; obj = obj.nobj) {
+        if (obj.otyp == CORPSE
+            && obj.corpsenm >= 0 && obj.corpsenm < NUMMONS) {
+            ilet = obj.invlet;
+            idx = (ilet >= ord('A') && ilet <= ord('Z'))   ? ilet - ord('A')
+                  : (ilet >= ord('a') && ilet <= ord('z')) ? ilet - ord('a') + 26
+                                                 : 53;
+            if (idx < 53) {
+                mnums[idx] = obj.corpsenm;
+                gndr[idx] = (obj.spe & CORPSTAT_MALE) ? CORPSTAT_MALE
+                                                       : CORPSTAT_FEMALE;
+                at_least_one = TRUE;
+            }
+        }
+    }
+    if (at_least_one) {
+        for (i = 0; i < invlet_basic; ++i) {
+            for (k = i + 1; k < invlet_basic; ++k) {
+                if (k == i)
+                    continue;
+                if (mnums[k] == mnums[i] && gndr[k] != gndr[i]) {
+                    ++puzzling_cnt;
+                    chars[gp.puzzling_ilets + i] = chars[gp.puzzling_ilets + k] = 1;
+                }
+            }
+        }
+        if (puzzling_cnt)
+            gp.puzzling_criteria = 411;
+    }
+    return puzzling_cnt;
+    } finally { stack_pop($frame); }
 }
 
 /* dialog with user to identify a given number of items; 0 means all */
@@ -2800,7 +2841,7 @@ function display_pickinv(
     var otmp, wizid_fakeobj = stack_struct(struct_obj), inuse_fakeobj = stack_struct(struct_obj);
     var ilet, ret, formattedobj;
     var invlet = flags.inv_order;
-    var n, classcount, inusecount = 0;
+    var n, classcount, inusecount = 0, puzzling_count = 0;
     var win; /* windows being used */
     var any = stack_struct(struct_any);
     var selected = stack_var(ptr_to(struct_mi));
@@ -2936,6 +2977,8 @@ function display_pickinv(
             ptr_add(sortedinvent[0], 0).obj = null;
     }
 
+    puzzling_count = check_for_puzzling_nonmerge(gi.invent);
+
     start_menu()(win, ulong(menu_behavior));
     struct_assign(any, cg.zeroany);
     if (wizid) {
@@ -3038,7 +3081,9 @@ function display_pickinv(
                 /* normal inventory item */
                 tmpglyph = obj_to_glyph(otmp, rn2_on_display_rng);
                 map_glyphinfo(0, 0, tmpglyph, 0, tmpglyphinfo);
-                formattedobj = doname(otmp);
+                formattedobj = !puzzling_count
+                                   ? doname(otmp)
+                                   : doname_with_cgender(otmp);
                 add_menu(win, tmpglyphinfo, any, ilet,
                          wizid ? def_oc_syms[otmp.oclass].sym : 0,
                          ATR_NONE, clr, formattedobj, MENU_ITEMFLAGS_NONE);
@@ -3802,6 +3847,7 @@ export function look_here(
             picked_some = +((lookhere_flags & LOOKHERE_PICKED_SOME) != 0),
 
             skip_dfeature = +((lookhere_flags & LOOKHERE_SKIP_DFEATURE) != 0);
+    let puzzling_count = 0;
 
     /* default pile_limit is 5; a value of 0 means "never skip"
        (and 1 effectively forces "always skip") */
@@ -3865,6 +3911,7 @@ export function look_here(
     }
 
     otmp = svl.level.objects[u.ux][u.uy];
+    puzzling_count = check_for_puzzling_nonmerge(otmp);
     dfeature = dfeature_at(u.ux, u.uy, fbuf2);
     if (dfeature && !strcmp(dfeature, _("pool of water")) && Underwater())
         dfeature = 0;
@@ -3986,11 +4033,15 @@ export function look_here(
         for (; otmp; otmp = otmp.v.v_nexthere) {
             if (otmp.otyp == CORPSE && will_feel_cockatrice(otmp, FALSE)) {
                 felt_cockatrice = TRUE;
-                sprintf(buf, _("%s..."), doname(otmp));
+                sprintf(buf, _("%s..."), puzzling_count ? doname_with_cgender(otmp)
+                                         : doname(otmp))
+;
                 putstr()(tmpwin, 0, buf);
                 break;
             }
-            putstr()(tmpwin, 0, doname_with_price(otmp));
+            putstr()(tmpwin, 0,
+                   puzzling_count ? doname_with_price_and_cgender(otmp)
+                                    : doname_with_price(otmp));
         }
         display_nhwindow()(tmpwin, TRUE);
         destroy_nhwindow()(tmpwin);
@@ -5030,16 +5081,15 @@ export function display_minventory(
 function cinv_doname(obj) { /* char * */
     let result = doname(obj);
 
-    /*
-     * If obj->tknown ever gets implemented, doname() will handle this.
-     * Assumes that probing reveals the trap prior to calling us.  Since
-     * we lack that flag, hero forgets about it as soon as we're done....
-     */
+    /* doname() includes "trapped" when the trap status is known; only
+       insert it here when doname() couldn't, to avoid "trapped trapped" */
 
     /* 'result' is an obuf[] but might point into the middle (&buf[PREFIX])
        rather than the beginning and we don't have access to that;
        assume that there is at least QBUFSZ available when reusing it */
-    if (obj.otrapped && unsigned(strlen(result) + sizeof_string("trapped ")) <= QBUFSZ) {
+    if (obj.otrapped
+        && !(Is_box(obj) && obj.tknown && obj.dknown)
+        && unsigned(strlen(result) + sizeof_string("trapped ")) <= QBUFSZ) {
         /* obj->lknown has been set before calling us so either "locked" or
            "unlocked" should always be present (for a trapped container) */
         let p = strstri(result, _(" locked")),
@@ -5326,6 +5376,7 @@ import { Strlen, strcmpi } from "./global.h.macros.js";
 import {
     ALL_FINISHED, BILLED_TYPES, BUC_BLESSED, BUC_CURSED, BUC_UNCURSED, BUC_UNKNOWN, BY_NEXTHERE,
     CMDQ_INT, CMDQ_KEY, CMDQ_USER_INPUT, CONTAINED_SYM, COST_NOCONTENTS, CQ_CANNED, CQ_REPEAT,
+    CORPSTAT_FEMALE, CORPSTAT_MALE,
     CXN_ARTICLE, CXN_PFX_THE, ECMD_CANCEL, ECMD_FAIL, ECMD_OK, ECMD_TIME, FINGERTIP, GC_CONDHIST,
     GC_ECHOFIRST, GC_SAVEHIST, GETOBJ_ALLOWCNT, GETOBJ_DOWNPLAY, GETOBJ_EXCLUDE,
     GETOBJ_EXCLUDE_INACCESS, GETOBJ_EXCLUDE_NONINVENT, GETOBJ_EXCLUDE_SELECTABLE, GETOBJ_NOFLAGS,
@@ -5342,12 +5393,14 @@ import { hides_under, is_reviver, touch_petrifies } from "./mondata.h.macros.js"
 import { MINV_ALL, MINV_PICKMASK } from "./monst.h.js";
 import { MON_WEP, engulfing_u } from "./monst.h.macros.js";
 import { LOW_PM, NON_PM, PM_ARCHEOLOGIST, PM_CLERIC } from "./monsters.h.js";
+import { NUMMONS } from "./monsters.h.js";
 import {
     LOST_EXPLODING, LOST_NONE, LOST_THROWN, OBJ_CONTAINED, OBJ_FLOOR, OBJ_FREE, OBJ_INVENT,
     struct_obj,
 } from "./obj.h.js";
 import {
     Has_contents, Is_candle, Is_container, Is_pudding, OMAILCMD, ONAME, ammo_and_launcher, carried,
+    Is_box,
     greatest_erosion, has_omailcmd, has_omid, has_omonst, has_oname, is_ammo, is_gloves,
     is_mines_prize, is_missile, is_plural, is_pole, is_soko_prize, is_wet_towel, pair_of,
 } from "./obj.h.macros.js";
@@ -5452,6 +5505,7 @@ import { observe_object } from "./o_init.js";
 import { objects } from "./objects.js";
 import {
     an, ansimpleoname, corpse_xname, cxname_singular, distant_name, doname, doname_with_price,
+    doname_with_cgender, doname_with_price_and_cgender,
     erosion_matters, killer_xname, makeplural, maybereleaseobuf, not_fully_identified, safe_qbuf,
     simpleonames, vtense, xname, yname,
 } from "./objnam.js";

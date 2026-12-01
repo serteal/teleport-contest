@@ -2,18 +2,6 @@
 
 export function strcmpi(a, b) { return strncmpi(a, b, -1); }
 
-/* define USING_ADDRESS_SANITIZER if ASAN is in use */
-
-/*
- * Automatic inclusions for the subsidiary files.
- * Please don't change the order.  It does matter.
- */
-
-/* amiconf.h needs to be the last nested #include of config.h because
-   'make depend' will turn it into a comment, hiding anything after it */
-
-/* Displayable name of this port; don't redefine if defined in *conf.h */
-
 /* Check again in case something more specific has been defined above. */
 
 /* vms_exit() (sys/vms/vmsmisc.c) expects the non-VMS EXIT_xxx values below.

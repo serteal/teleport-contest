@@ -17,6 +17,8 @@
 // Cheap rewind for interactive play: mark() starts a journal, rollback()
 // puts every file, directory, open stream and counter back as it was at
 // mark().  Appending to a file (the RNG log) records only its old length.
+// The Phase II session keeps the journals of past boundaries as undo history
+// and rolls back several, newest first (phase2/session.js restore()).
 //
 // Times come from the `now` option (milliseconds; default a fixed 0), so
 // runs are reproducible.  No timestamp is visible to the game.
@@ -187,6 +189,7 @@ export class Vfs {
     this.ignorePermissions = true;
     this.devices = new Map();
     this.journal = null;
+    this.changes = 0; // changes made since the last mark(); phase2/loop-resume.js compares it
     this.root = this._newNode(null, "/", S_IFDIR | 0o777, 0);
     this._staticInit();
     this.ignorePermissions = false;
@@ -830,6 +833,7 @@ export class Vfs {
 
   /** Start recording what is needed to come back to the current state. */
   mark() {
+    this.changes = 0;
     this.journal = {
       files: new Map(),
       dirs: new Map(),
@@ -875,6 +879,7 @@ export class Vfs {
 
   _touch(node, from) {
     const j = this.journal;
+    this.changes++;
     if (!j) return;
     let u = j.files.get(node);
     if (!u) {
@@ -889,12 +894,17 @@ export class Vfs {
       };
       j.files.set(node, u);
     }
-    // bytes below the old length are about to change: keep a copy of them
-    if (!u.copy && from < u.used && isFile(node.mode)) u.copy = u.contents.slice(0, u.used);
+    // bytes below the old length are about to change: they change in a copy, so the old
+    // array, which older journals may hold too (undo history), keeps them
+    if (!u.copy && from < u.used && isFile(node.mode)) {
+      u.copy = node.contents;
+      node.contents = node.contents.slice();
+    }
   }
 
   _dirChange(dir) {
     const j = this.journal;
+    this.changes++;
     if (j && !j.dirs.has(dir)) {
       j.dirs.set(dir, Object.assign(Object.create(null), dir.contents));
       if (!j.files.has(dir)) this._touch(dir, Infinity);
@@ -903,11 +913,13 @@ export class Vfs {
 
   _nodeMove(node) {
     const j = this.journal;
+    this.changes++;
     if (j && !j.moved.has(node)) j.moved.set(node, { parent: node.parent, name: node.name });
   }
 
   _streamsChange() {
     const j = this.journal;
+    this.changes++;
     if (j && !j.streams) {
       j.streams = this.streams.map((s) => s);
       for (const s of this.streams) if (s) this._streamTouch(s);
@@ -916,6 +928,7 @@ export class Vfs {
 
   _streamTouch(stream) {
     const j = this.journal;
+    this.changes++;
     if (j && !j.positions.has(stream.shared)) j.positions.set(stream.shared, stream.shared.position);
   }
 }

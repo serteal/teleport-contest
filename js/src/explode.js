@@ -1,4 +1,4 @@
-/* NetHack 5.0	explode.c	$NHDT-Date: 1736530208 2025/01/10 09:30:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.122 $ */
+/* $NHDT-Header: NetHack 5.0 explode.c 2026/10/17_17:31:03 NetHack-5.0:1.133 $ */
 /*      Copyright (C) 1990 by Ken Arromdee */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -195,19 +195,20 @@ export function explode(
     let i, j, k, damu = dam;
     let starting = 1;
     let visible, any_shield;
-    let uhurt = 0; /* 0=unhurt, 1=items damaged, 2=you and items damaged */
-    let str = 0;
+    let uhurt = 0,
+        do_hallu = 0;
+    let str = 0, unmorphed_str = 0;
     let mtmp, mdef = null;
     let adtyp;
     let explmask = stack_array(array_of(int, 3), 3); /* 0=normal explosion, 1=do shieldeff, 2=do nothing */
     let xx, yy;
     let shopdamage = stack_var(boolean, FALSE), generic = FALSE,
-            do_hallu = FALSE, inside_engulfer, grabbed, grabbing;
+            inside_engulfer, grabbed, grabbing;
     let grabxy = stack_struct(struct_nhcoord);
     let hallu_buf = stack_array(char, BUFSZ), killr_buf = stack_array(char, BUFSZ);
     let exploding_wand_typ = 0;
     let you_exploding = +(olet == MON_EXPLODE && type >= 0);
-    let didmsg = FALSE;
+    let didmsg = FALSE, evaded; /* evaded: attack_monster refused the blast */
 
     if (olet == WAND_CLASS) { /* retributive strike */
         /* 'type' is passed as (wand's object type * -1); save
@@ -287,9 +288,24 @@ export function explode(
         /* when explode() is called recursively, svk.killer.name might change
            so retain a copy of the current value for this explosion */
         str = strcpy(killr_buf, svk.killer.name);
-        do_hallu = (Hallucination()
-                    && (strstri(str, _("'s explosion"))
-                        || strstri(str, _("s' explosion"))) ? 1 : 0);
+
+        unmorphed_str = strstr(str, _("morphed into an "));
+        if (unmorphed_str) {
+            unmorphed_str += 16;
+        } else {
+            unmorphed_str = strstr(str, _("morphed into a "));
+            if (unmorphed_str)
+                unmorphed_str += 15;
+        }
+
+        if (Hallucination()) {
+            do_hallu = (strstri(str, _("'s explosion"))
+                         || strstri(str, _("s' explosion")))
+                           ? 1
+                       : strstr(str, _("explosion of an ")) ? 2
+                       : strstr(str, _("explosion of a "))  ? 3
+                                                           : 0;
+        }
     }
     if (type == PHYS_EXPL_TYPE) {
         /* currently only gas spores */
@@ -464,15 +480,17 @@ export function explode(
 
                 /* Affect the floor unless the player caused the explosion
                  * from inside their engulfer. */
+                evaded = +((mtmp = m_at(xx, yy)) != null /* extension hook attack_monster (API.md §3), js/ext/host.js; 0: a module monster evades the blast; the floor and others in range are still hit */
+                         && !ext_attack_monster(mtmp, _("magic:blast"), FALSE));
                 if (!(u.uswallow && !svc.context.mon_moving))
                     zap_over_floor(xx, yy, type,
-                                          addr_of(shopdamage), FALSE,
+                                          addr_of(shopdamage), evaded, /* (ignoremon: an evading monster is not woken) */
                                           exploding_wand_typ);
 
                 mtmp = m_at(xx, yy);
                 if (!mtmp && u_at(xx, yy))
                     mtmp = u.usteed;
-                if (!mtmp)
+                if (!mtmp || evaded)
                     continue;
                 if (do_hallu) {
                     let tryct = 0;
@@ -492,7 +510,9 @@ export function explode(
                 } else if (cansee(xx, yy)) {
                     if (mtmp.m_ap_type)
                         seemimic(mtmp);
-                    pline(_("%s is caught in the %s!"), Monnam(mtmp), str);
+                    pline(_("%s is caught in the %s%s!"), Monnam(mtmp),
+                          unmorphed_str ? s_suffix(unmorphed_str) : str,
+                          unmorphed_str ? _(" explosion") : _(""));
                 }
 
                 itemdmg = destroy_items(mtmp, adtyp, dam);
@@ -521,7 +541,9 @@ export function explode(
                     if (resist(mtmp, olet, 0, FALSE)) {
                         /* inside_engulfer: <xx,yy> == <u.ux,u.uy> */
                         if (cansee(xx, yy) || inside_engulfer)
-                            pline(_("%s resists the %s!"), Monnam(mtmp), str);
+                            pline(_("%s resists the %s%s!"), Monnam(mtmp),
+                                  unmorphed_str ? s_suffix(unmorphed_str) : str,
+                                  unmorphed_str ? _(" explosion") : _(""));
                         mdam = Math.trunc((dam + 1) / 2);
                     }
                     /* if grabber is reaching into hero's spot and
@@ -586,7 +608,9 @@ export function explode(
                 } while (chars[hallu_buf] != lowc(chars[hallu_buf]));
                 str = hallu_buf;
             }
-            You(_("are caught in the %s!"), str);
+            You(_("are caught in the %s%s!"),
+                unmorphed_str ? s_suffix(unmorphed_str) : str,
+                unmorphed_str ? _(" explosion") : _(""));
             iflags.last_msg = PLNMSG_CAUGHT_IN_EXPLOSION;
         }
         /* do property damage first, in case we end up leaving bones */
@@ -630,10 +654,14 @@ export function explode(
                 rehumanize();
             } else {
                 if (olet == MON_EXPLODE) {
-                    if (generic) /* explosion was unseen; str=="explosion", */
-                        ; /* svk.killer.name=="gas spore's explosion". */
-                    else if (str != svk.killer.name && str != hallu_buf)
+                    if (generic) {
+                        /* explosion was unseen; str=="explosion", */
+                        /* svk.killer.name=="gas spore's explosion" */
+                        if (!strcmp(str, _("explosion")))
+                            strcpy(svk.killer.name, str);
+                    } else if (str != svk.killer.name && str != hallu_buf) {
                         strcpy(svk.killer.name, str);
+                    }
                     svk.killer.format = KILLED_BY_AN;
                 } else if (olet == TRAP_EXPLODE) {
                     svk.killer.format = NO_KILLER_PREFIX;
@@ -999,8 +1027,8 @@ export function adtyp_to_expltype(adtyp) { /* int */
 export function mon_explodes(
     mon,
     mattk) { /* void */
-    let dmg;
-    let type;
+    let dmg, type, recent_altform = NON_PM;
+
     if (mattk.damn) {
         dmg = d(mattk.damn, mattk.damd);
     }
@@ -1025,6 +1053,9 @@ export function mon_explodes(
         return;
     }
 
+    if (mon.cham != NON_PM && is_shapeshifter(mons[mon.cham])) {
+        recent_altform = monsndx(mon.data);
+    }
     /* Kill it now so it won't appear to be caught in its own explosion.
      * Must check to see if already dead - which happens if this is called
      * from an AT_BOOM attack upon death. */
@@ -1034,8 +1065,15 @@ export function mon_explodes(
 
     /* This might end up killing you, too; you never know...
      * also, it is used in explode() messages */
-    sprintf(svk.killer.name, _("%s explosion"), s_suffix(pmname(mon.data, Mgender(mon))))
+
+    if (recent_altform != NON_PM && is_shapeshifter(mon.data)) {
+        sprintf(svk.killer.name, _("explosion of %s morphed into %s"), an(pmname(mon.data, Mgender(mon))), an(pmname(mons[recent_altform], Mgender(mon))))
+
 ;
+    } else {
+        sprintf(svk.killer.name, _("%s explosion"), s_suffix(pmname(mon.data, Mgender(mon))))
+;
+    }
     svk.killer.format = KILLED_BY_AN;
 
     explode(mon.mx, mon.my, type, dmg, MON_EXPLODE,
@@ -1074,12 +1112,14 @@ import {
 } from "./monattk.h.js";
 import {
     bigmonst, completelyburns, digests, hides_under, is_demon, nonliving,
+    is_shapeshifter, monsndx,
 } from "./mondata.h.macros.js";
 import {
     DEADMONSTER, engulfing_u, is_vampshifter, monstseesu_ad, monstunseesu_ad, resists_acid,
     resists_cold, resists_disint, resists_elec, resists_fire, resists_poison,
 } from "./monst.h.macros.js";
 import { PM_CLERIC, PM_HEALER, PM_KNIGHT, PM_MONK, PM_WIZARD } from "./monsters.h.js";
+import { NON_PM } from "./monsters.h.js";
 import { LOST_EXPLODING } from "./obj.h.js";
 import { BURNING_OIL, GLASS, MON_EXPLODE, RAY, TRAP_EXPLODE } from "./objclass.h.js";
 import {
@@ -1098,7 +1138,9 @@ import {
 import { char, int, ord, schar, short, sizeof, uchar, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { abs, free, sprintf, strchr, strcpy } from "../rt/libc.js";
+import { strcmp, strstr } from "../rt/libc.js";
 import { stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
+import { ext_attack_monster } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, array_of, ptr_to, ref_of, sizeof_member, struct, view_of } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";
@@ -1125,9 +1167,11 @@ import {
 } from "./mon.js";
 import { resists_magm, sticks } from "./mondata.js";
 import { closed_door } from "./monmove.js";
+import { mons } from "./monst.js";
 import { ohitmon, thitu } from "./mthrowu.js";
 import { objects } from "./objects.js";
 import { Tobjnam } from "./objnam.js";
+import { an } from "./objnam.js";
 import { You, You_hear, impossible, pline, pline_The } from "./pline.js";
 import { rehumanize, ugolemeffects } from "./polyself.js";
 import { unpunish } from "./read.js";

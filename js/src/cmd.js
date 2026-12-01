@@ -1,4 +1,4 @@
-/* NetHack 5.0	cmd.c	$NHDT-Date: 1762680996 2025/11/09 01:36:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.755 $ */
+/* $NHDT-Header: NetHack 5.0 cmd.c 2026/09/30_14:47:34 NetHack-5.0:1.788 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2013. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -303,6 +303,8 @@ function can_do_extcmd(extcmd) { /* boolean */
         }
         lua_settop(view_of(struct_lua_State, gl.luacore), 0);
     }
+    if (!ext_cmd_before(extcmd.ef_txt)) /* extension hook cmd_before (API.md §3), js/ext/host.js; 0 vetoes the command, 1 goes on (handled: see ext_cmd_handled) */
+        return FALSE;
 
     if (!wizard() && (ecflags & WIZMODECMD)) {
         pline(unavailcmd, extcmd.ef_txt);
@@ -339,7 +341,7 @@ export function doextcmd() { /* int */
         /* tell rhack() what command is actually executing */
         ge.ext_tlist = extcmdlist[idx];
 
-        retval = func();
+        retval = ext_cmd_handled() ? ECMD_TIME : func(); /* cmd_before handled (API.md §3), js/ext/host.js: one turn */
     } while (func == doextlist);
 
     return retval;
@@ -499,10 +501,15 @@ export function doextlist() { /* int */
                     add_menu_heading(menuwin, buf);
                     menushown[pass] = 1;
                 }
-                /* longest ef_txt at present is "wizrumorcheck" (13 chars);
-                   2nd field will be "    " or " [A]" or " [m]" or "[mA]" */
-                sprintf(buf, _(" %-14s %4s %s"), efp.ef_txt, doc_extcmd_flagstr(menuwin, efp), cmd_desc)
+                if (iflags.menu_tab_sep) {
+                    sprintf(buf, _(" %s\t%s\t%s"), efp.ef_txt, doc_extcmd_flagstr(menuwin, efp), cmd_desc)
 ;
+                } else {
+                    /* longest ef_txt at present is "wizrumorcheck" (13 chars);
+                       2nd field will be "    " or " [A]" or " [m]" or "[mA]" */
+                    sprintf(buf, _(" %-14s %4s %s"), efp.ef_txt, doc_extcmd_flagstr(menuwin, efp), cmd_desc)
+;
+                }
                 add_menu_str(menuwin, buf);
                 ++n;
             }
@@ -688,8 +695,11 @@ export function extcmd_via_menu() { /* int */
             if (matchlevel) {
                 ret = 0;
                 matchlevel = 0;
-            } else
+            } else {
+                nhjs_extcmd_cancelled(); /* no move (UNDO.md, "Cancelling"):
+                                            js/phase2/session.js answer() */
                 ret = -1;
+            }
         }
     }
     return ret;
@@ -893,6 +903,22 @@ export function levltyp_to_name(typ) { /* const char * */
     if (typ >= 0 && typ < MAX_TYPE)
         return levltyp[typ];
     return 0;
+}
+
+/* #undo [N] and #redo [N] (UNDO.md): the JS host takes back or replays N
+   moves once this one is over (nhjs_tty_api.c nhjs_history_command(),
+   js/phase2/session.js answer()).  Not autocompleted, so #u is still
+   #untrap and #r stays ambiguous between #ride and #rub.  The count is
+   cut off the typed line before the lookup (getline.c patch,
+   nhjs_cut_extcmd_count()), and only while the undo option is on. */
+function doundo() { /* int */
+    nhjs_history_command(1);
+    return ECMD_OK;
+}
+
+function doredo() { /* int */
+    nhjs_history_command(2);
+    return ECMD_OK;
 }
 
 /* #terrain command -- show known map, inspired by crawl's '|' command */
@@ -1549,6 +1575,8 @@ export const extcmdlist = static_array("extcmdlist", struct_ext_func_tab, null, 
               ef_funct: dowieldquiver, flags: 0, f_text: 0 },
     { key: ord('r'),    ef_txt: _("read"), ef_desc: _("read a scroll or spellbook"),
               ef_funct: doread, flags: 0, f_text: 0 },
+    { key: ord('\0'),   ef_txt: _("redo"), ef_desc: _("take back an undo"),
+              ef_funct: doredo, flags: IFBURIED | GENERALCMD, f_text: 0 },
     { key: C(ord('r')), ef_txt: _("redraw"), ef_desc: _("redraw screen"),
               ef_funct: doredraw, flags: IFBURIED | GENERALCMD | CMD_INSANE, f_text: 0 },
     { key: ord('R'),    ef_txt: _("remove"), ef_desc: _("remove an accessory (ring, amulet, etc)"),
@@ -1642,6 +1670,8 @@ export const extcmdlist = static_array("extcmdlist", struct_ext_func_tab, null, 
               ef_funct: doturn, flags: IFBURIED | AUTOCOMPLETE, f_text: 0 },
     { key: ord('X'),    ef_txt: _("twoweapon"), ef_desc: _("toggle two-weapon combat"),
               ef_funct: dotwoweapon, flags: 0, f_text: 0 },
+    { key: ord('\0'),   ef_txt: _("undo"), ef_desc: _("take back the last move"),
+              ef_funct: doundo, flags: IFBURIED | GENERALCMD, f_text: 0 },
     { key: uchar(M(ord('u'))), ef_txt: _("untrap"), ef_desc: _("untrap something"),
               ef_funct: dountrap, flags: AUTOCOMPLETE, f_text: 0 },
     { key: ord('<'),    ef_txt: _("up"), ef_desc: _("go up a staircase"),
@@ -1791,6 +1821,7 @@ export const extcmdlist = static_array("extcmdlist", struct_ext_func_tab, null, 
     { key: ord('\0'), ef_txt: _("mouseaction"), ef_desc: 0, ef_funct: domouseaction, flags: INTERNALCMD | MOUSECMD, f_text: 0 },
     { key: ord('\0'), ef_txt: _("altadjust"), ef_desc: 0, ef_funct: adjust_split, flags: INTERNALCMD, f_text: 0 },
     { key: ord('\0'), ef_txt: _("altdip"), ef_desc: 0, ef_funct: dip_into, flags: INTERNALCMD, f_text: 0 },
+    { key: ord('\0'), ef_txt: _("altbuy"), ef_desc: 0, ef_funct: ia_buy, flags: INTERNALCMD, f_text: 0 },
     { key: ord('\0'), ef_txt: _("alttakeoff"), ef_desc: 0, ef_funct: ia_dotakeoff, flags: INTERNALCMD, f_text: 0 },
     { key: ord('\0'), ef_txt: _("altunwield"), ef_desc: 0, ef_funct: remarm_swapwep, flags: INTERNALCMD, f_text: 0 },
     { key: ord('\0'), ef_txt: 0, ef_desc: 0, ef_funct: donull, flags: 0, f_text: 0 } /* sentinel */
@@ -2013,7 +2044,9 @@ function handler_rebind_keys_add(keyfirst) { /* void */
     var buf2 = stack_array(char, QBUFSZ);
     var key = ord('\0');
     var clr = NO_COLOR;
+    var cmdstr = stack_array(char, BUFSZ);
 
+    chars[cmdstr + 0] = ord('\0');
     if (keyfirst) {
         pline(_("Bind which key? "));
         key = uchar(pgetchar());
@@ -2066,13 +2099,9 @@ function handler_rebind_keys_add(keyfirst) { /* void */
     npick = select_menu(win, PICK_ONE, picks);
     destroy_nhwindow()(win);
     if (npick > 0) {
-        var prevcmd;
-        var cmdstr = stack_array(char, BUFSZ);
-        /* cmdstr starts out holding a non-empty string, so the Strcat()
-           below builds a name that is no command and the binding is
-           rejected ("Key binding failed?!"). */
-        chars[cmdstr + 0] = ord('\xff');
-        chars[cmdstr + 1] = ord('\0');
+        var prevcmd = null;
+        var prevbind;
+        var wasbound;
 
         i = picks[0].item.a_int;
         free(addr_of(picks[0]));
@@ -2107,13 +2136,18 @@ function handler_rebind_keys_add(keyfirst) { /* void */
                 return;
         }
 
-        prevcmd = cmdbind_get(key);
+        /* remember the command, not the binding; bind_key() either
+           overwrites the binding in place or frees it */
+        prevbind = cmdbind_get(key);
+        wasbound = +(prevbind != null);
+        if (wasbound)
+            prevcmd = prevbind.cmd;
 
         if (bind_key(key, cmdstr, TRUE)) {
-            if (prevcmd && prevcmd.cmd != ec) {
+            if (wasbound && prevcmd != ec) {
                 pline(_("Changed key '%s' from \"%s\" to \"%s\"."),
-                      key2txt(key, buf2), prevcmd.cmd.ef_txt, cmdstr);
-            } else if (!prevcmd) {
+                      key2txt(key, buf2), prevcmd.ef_txt, cmdstr);
+            } else if (!wasbound) {
                 pline(_("Bound key '%s' to \"%s\"."),
                       key2txt(key, buf2), cmdstr);
             }
@@ -3379,7 +3413,8 @@ export function rhack(key) { /* void */
                 if ((tlist.flags & CMD_INSANE) != 0)
                     iflags.sanity_no_check = iflags.sanity_check;
 
-                res = func(); /* perform the command */
+                /* perform the command, unless cmd_before answered handled (API.md §3): ext_cmd_handled (js/ext/host.js) is then 1 and the command takes one turn */
+                res = ext_cmd_handled() ? ECMD_TIME : func();
                 /* if 'func' is doextcmd(), 'tlist' is for Cmd.commands['#']
                    rather than for the command that doextcmd() just ran;
                    doextcmd() notifies us what that was via ext_tlist;
@@ -3587,7 +3622,8 @@ export function getdir(s) { /* int */
     $goto_retry: for (;;) { switch ($goto) { default: if (cmdq) {
         if (cmdq.typ == CMDQ_DIR) {
             if (!cmdq.dirz) {
-                dirsym = chars[gc.Cmd.dirchars + xytodir(cmdq.dirx, cmdq.diry)];
+                dirsym = chars[gc.Cmd.dirchars + xytodir(sgn(cmdq.dirx),
+                                                 sgn(cmdq.diry))];
             } else {
                 dirsym = chars[gc.Cmd.dirchars + ((cmdq.dirz > 0) ? DIR_DOWN
                                                           : DIR_UP)];
@@ -3922,8 +3958,6 @@ function dotherecmdmenu() { /* int */
     let x = gc.clicklook_cc.x;
     let y = gc.clicklook_cc.y;
 
-    iflags.getdir_click = CLICK_1 | CLICK_2; /* allow 'far' click */
-
     if (isok(x, y)) {
         if (x == u.ux && y == u.uy)
             ch = here_cmd_menu();
@@ -3934,6 +3968,7 @@ function dotherecmdmenu() { /* int */
         return (ch && ch != ord('\x1b')) ? ECMD_TIME : ECMD_OK;
     }
 
+    iflags.getdir_click = CLICK_1 | CLICK_2; /* allow 'far' click in getdir */
     dir = getdir(0);
     click = iflags.getdir_click;
     iflags.getdir_click = 0;
@@ -3982,13 +4017,18 @@ function dotherecmdmenu() { /* int */
     const MCMD_REST = MCMD_DROP + 1;
     const MCMD_LOOK_HERE = MCMD_REST + 1;
     const MCMD_LOOK_AT = MCMD_LOOK_HERE + 1;
-    const MCMD_ATTACK_NEXT2U = MCMD_LOOK_AT + 1;
+    const MCMD_PRAY = MCMD_LOOK_AT + 1;
+    const MCMD_ENGRAVE = MCMD_PRAY + 1;
+    const MCMD_ATTRIBUTES = MCMD_ENGRAVE + 1;
+    const MCMD_PREVIOUS_MESSAGES = MCMD_ATTRIBUTES + 1;
+    const MCMD_ATTACK_NEXT2U = MCMD_PREVIOUS_MESSAGES + 1;
     const MCMD_UNTRAP_HERE = MCMD_ATTACK_NEXT2U + 1;
     const MCMD_OFFER = MCMD_UNTRAP_HERE + 1;
     const MCMD_INVENTORY = MCMD_OFFER + 1;
     const MCMD_CAST_SPELL = MCMD_INVENTORY + 1;
+    const MCMD_JUMP = MCMD_CAST_SPELL + 1;
 
-    const MCMD_THROW_OBJ = MCMD_CAST_SPELL + 1;
+    const MCMD_THROW_OBJ = MCMD_JUMP + 1;
     const MCMD_TRAVEL = MCMD_THROW_OBJ + 1;
 
 function mcmd_addmenu(win, act, txt) { /* void */
@@ -4071,6 +4111,10 @@ function there_cmd_menu_self(win, x, y, act) { /* int */
     mcmd_addmenu(win, MCMD_REST, _("Rest one turn")), ++K;
     mcmd_addmenu(win, MCMD_SEARCH, _("Search around you")), ++K;
     mcmd_addmenu(win, MCMD_LOOK_HERE, _("Look at what is here")), ++K;
+    mcmd_addmenu(win, MCMD_PRAY, _("Pray here")), ++K;
+    mcmd_addmenu(win, MCMD_ENGRAVE, _("Engrave here")), ++K;
+    mcmd_addmenu(win, MCMD_ATTRIBUTES, _("View attributes")), ++K;
+    mcmd_addmenu(win, MCMD_PREVIOUS_MESSAGES, _("Access memories")), ++K;
 
     if (num_spells() > 0)
         mcmd_addmenu(win, MCMD_CAST_SPELL, _("Cast a spell")), ++K;
@@ -4079,6 +4123,9 @@ function there_cmd_menu_self(win, x, y, act) { /* int */
         if (ttmp.ttyp != VIBRATING_SQUARE)
             mcmd_addmenu(win, MCMD_UNTRAP_HERE,
                          _("Attempt to disarm trap")), ++K;
+    }
+    if (Jumping()) {
+        mcmd_addmenu(win, MCMD_JUMP, _("Jump")), ++K;
     }
     return K;
     } finally { stack_pop($frame); }
@@ -4364,7 +4411,7 @@ function act_on_act(
         cmdq_add_key(CQ_CANNED, ord('y')); /* "There is foo here; eat it?" */
         break;
     case MCMD_DROP:
-        cmdq_add_ec(CQ_CANNED, dodrop);
+        cmdq_add_ec(CQ_CANNED, doddrop);
         break;
     case MCMD_INVENTORY:
         cmdq_add_ec(CQ_CANNED, ddoinv);
@@ -4380,6 +4427,18 @@ function act_on_act(
         gc.clicklook_cc.y = u.uy + dy;
         cmdq_add_ec(CQ_CANNED, doclicklook);
         break;
+    case MCMD_PRAY:
+        cmdq_add_ec(CQ_CANNED, dopray);
+        break;
+    case MCMD_ENGRAVE:
+        cmdq_add_ec(CQ_CANNED, doengrave);
+        break;
+    case MCMD_ATTRIBUTES:
+        cmdq_add_ec(CQ_CANNED, doattributes);
+        break;
+    case MCMD_PREVIOUS_MESSAGES:
+        cmdq_add_key(CQ_CANNED, C(ord('p')));
+        break;
     case MCMD_UNTRAP_HERE:
         cmdq_add_ec(CQ_CANNED, dountrap);
         cmdq_add_dir(CQ_CANNED, 0, 0, 1);
@@ -4390,6 +4449,9 @@ function act_on_act(
         break;
     case MCMD_CAST_SPELL:
         cmdq_add_ec(CQ_CANNED, docast);
+        break;
+    case MCMD_JUMP:
+        cmdq_add_ec(CQ_CANNED, dojump);
         break;
     default:
         break;
@@ -4463,8 +4525,10 @@ export function click_to_cmd(x, y, mod) { /* void */
     gc.clicklook_cc.x = x;
     gc.clicklook_cc.y = y;
 
-    if (gc.Cmd.mousebtn[mod-1])
+    if (gc.Cmd.mousebtn[mod-1]) {
         cmdq_add_ec(CQ_CANNED, gc.Cmd.mousebtn[mod-1].ef_funct);
+        iflags.getdir_click = mod;
+    }
 }
 
 function domouseaction() { /* int */
@@ -5268,6 +5332,7 @@ import {
 import { ACH_MINE_PRIZE, ACH_SOKO_PRIZE } from "./you.h.js";
 import { Upolyd, next2u, u_at } from "./you.h.macros.js";
 import { Punished } from "./youprop.h.macros.js";
+import { Jumping } from "./youprop.h.macros.js";
 import { SIZE } from "../rt/cmacros.js";
 import { char, int, ord, schar, sizeof, sizeof_string, uchar, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop, uchars } from "../rt/heap.js";
@@ -5280,6 +5345,7 @@ import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_struct, static_var,
 } from "../rt/locals.js";
 import { lua_getglobal, lua_pushstring, lua_settop, lua_toboolean } from "../rt/lua.js";
+import { ext_cmd_before, ext_cmd_handled } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, elt, fnptr_t, ptr_add, ptr_diff, ptr_to, record_or_opaque, ref_of, struct,
@@ -5373,6 +5439,7 @@ import {
     selection_size_description, set_selection_floodfillchk,
 } from "./selvar.js";
 import { dopay } from "./shk.js";
+import { ia_buy } from "./shk.js";
 import { dosit } from "./sit.js";
 import { dotalk, soundprocs } from "./sounds.js";
 import { docast, dovspell, dowizcast, num_spells } from "./spell.js";
@@ -5402,6 +5469,7 @@ import {
 import { which_armor } from "./worn.js";
 import { dozap } from "./zap.js";
 import { dobugreport, dosh, dosuspend } from "../sys/c2js/nhjs_host.js";
+import { nhjs_extcmd_cancelled, nhjs_history_command } from "../sys/c2js/nhjs_tty_api.js";
 import { authorize_explore_mode } from "../sys/unix/unixmain.js";
 const struct_lua_State = record_or_opaque("struct_lua_State");
 const __FILE__ = "cmd.c";

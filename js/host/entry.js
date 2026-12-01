@@ -6,6 +6,13 @@
 // exposes the game's C driver (sys/c2js/nhjs_tty_api.c, emitted as js/sys/c2js/nhjs_tty_api.js)
 // and the game data (js/dat). The driver's host callbacks and the data installer are host
 // functions (host/boot.js).
+//
+// An emitted module's import statements, and the hoisted `var` line of a function with gotos,
+// keep a fixed line layout where they can: a name added to a multi-line list goes on a line
+// of its own and a removed one changes only its own line, so such a list need not be in one
+// sorted order.  The
+// engine's calls of the JavaScript hosts (undo, loop resume points, extension modules) are
+// functions of rt/port.js.
 
 import "../modules.js";
 

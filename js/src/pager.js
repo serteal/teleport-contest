@@ -1,4 +1,4 @@
-/* NetHack 5.0	pager.c	$NHDT-Date: 1774846177 2026/03/29 20:49:37 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.296 $ */
+/* $NHDT-Header: NetHack 5.0 pager.c 2026/06/20_22:26:43 NetHack-5.0:1.304 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2018. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -515,6 +515,8 @@ export function waterbody_name(x, y) { /* const char * */
             return _("shallow sea");
         } else if (Is_juiblex_level(u.uz)) {
             return _("swamp");
+        } else if (ext_water_name(x, y)) { /* level.waterNames (API.md §2), js/ext/host.js: the name for (x, y), else 0 */
+            return ext_water_name(x, y);
         } else if (Role_if(PM_SAMURAI) && Is_qstart(u.uz)) {
             /* samurai quest home level has two isolated moat spots;
                they sound silly if farlook describes them as such */
@@ -1351,6 +1353,12 @@ export function do_screen_description(
             found += append_str(out_str, x_str);
         }
     }
+    /* api.des.map_description (API.md §4), js/ext/host.js: the square's text, else 0 */
+    if (looked && glyph_is_cmap(glyph) && ext_map_description(cc.x, cc.y)) {
+        firstmatch[0] = ext_map_description(cc.x, cc.y);
+        sprintf(out_str, _("%s%s"), prefix, firstmatch[0]);
+        return 1;
+    }
     /* Now check for graphics symbols */
     for (hit_trap[0] = FALSE, i = 0; i < MAXPCHARS; i++) {
         /*
@@ -1505,8 +1513,16 @@ export function do_screen_description(
             if (chars[look_buf + 0] != ord('\0'))
                 firstmatch[0] = look_buf;
             if (chars[(firstmatch[0])]) {
-                sprintf(temp_buf, _(" (%s"), firstmatch[0]);
+                Snprintf(temp_buf, sizeof(array_of(char, BUFSZ)), _(" (%s"), firstmatch[0]);
                 add_quoted_engraving(cc.x, cc.y, temp_buf, FALSE);
+                {
+                    /* a long engraving can fill temp_buf; leave room for
+                       ')' within what out_str can still take */
+                    var room = BUFSZ - 2 - int(strlen(out_str));
+
+                    if (int(strlen(temp_buf)) > room)
+                        chars[temp_buf + max(room, 0)] = ord('\0');
+                }
                 strcat(temp_buf, _(")"));
                 strncat(out_str, temp_buf,
                                unsigned(unsigned(BUFSZ - strlen(out_str)) - 1));
@@ -2022,7 +2038,7 @@ function look_engrs(nearby) { /* void */
     const $frame = stack_frame(); try {
     let win;
     let e;
-    let lookbuf = stack_array(char, BUFSZ), outbuf = stack_array(char, BUFSZ);
+    let lookbuf = stack_array(char, BUFSZ), outbuf = stack_array(char, BUFSZ), obscbuf = stack_array(char, QBUFSZ);
     let x, y, lo_x = stack_var(coordxy), lo_y = stack_var(coordxy), hi_x = stack_var(coordxy), hi_y = stack_var(coordxy);
     let is_headstone;
     let sym;
@@ -2033,7 +2049,7 @@ function look_engrs(nearby) { /* void */
     /*assert(lo_x >= 1 && lo_y >= 0 && hi_x < MAXCO && hi_y < MAXLI);*/
     for (y = lo_y[0]; y <= hi_y[0]; y++) {
         for (x = lo_x[0]; x <= hi_x[0]; x++) {
-            chars[lookbuf + 0] = ord('\0');
+            chars[lookbuf + 0] = chars[obscbuf + 0] = ord('\0');
             if (!levl()[x][y].seenv)
                 continue;
             /* this won't find remembered engravings which aren't there
@@ -2062,9 +2078,10 @@ function look_engrs(nearby) { /* void */
                 /* engraving or grave+headstone shown on the map */
                 ++count;
             } else {
-                /* engraving or grave covered by object(s) */
-                Snprintf(eos(lookbuf), unsigned(sizeof(array_of(char, BUFSZ)) - strlen(lookbuf)), _(", obscured by %s"), encglyph(glyph))
-;
+                /* engraving or grave covered by object(s); kept separate
+                   from lookbuf so that truncating the engraving text can't
+                   cut the encoded glyph in half */
+                sprintf(obscbuf, _(", obscured by %s"), encglyph(glyph));
                 glyph = is_headstone ? cmap_to_glyph(S_grave)
                                      : engraving_to_glyph(e);
                 ++count;
@@ -2091,8 +2108,10 @@ function look_engrs(nearby) { /* void */
 ;
                 sprintf(eos(outbuf), _("%s "), encglyph(glyph));
                 /* guard against potential overflow */
-                chars[lookbuf + unsigned(sizeof(array_of(char, BUFSZ)) - 1 - strlen(outbuf))] = ord('\0');
+                chars[lookbuf + unsigned(unsigned(sizeof(array_of(char, BUFSZ)) - 1 - strlen(outbuf))
+                        - strlen(obscbuf))] = ord('\0');
                 strcat(outbuf, lookbuf);
+                strcat(outbuf, obscbuf);
                 putmixed()(win, 0, outbuf);
             }
         }
@@ -2527,7 +2546,7 @@ export function dohelp() { /* int */
             continue;
 
         if (chars[help_menu_items[i].text + 0] == ord('%')) {
-            sprintf(helpbuf, help_menu_items[i].text, _("MacOS"));
+            sprintf(helpbuf, help_menu_items[i].text, _(PORT_ID));
         } else if (help_menu_items[i].f == dispfile_optmenu) {
             sprintf(helpbuf, help_menu_items[i].text, setopt_cmd(tmpbuf));
         } else {
@@ -2536,6 +2555,8 @@ export function dohelp() { /* int */
         any.a_int = i + 1;
         add_menu(tmpwin, nul_glyphinfo, any, 0, 0, ATR_NONE, clr,
                  helpbuf, MENU_ITEMFLAGS_NONE);
+        if (help_menu_items[i].f == dispfile_license)
+            ext_help_notices(tmpwin); /* notices (API.md §2, export const notices), js/ext/host.js: items -1, -2, ... */
     }
     end_menu()(tmpwin, _("Select one item:"));
     n = select_menu(tmpwin, PICK_ONE, selected);
@@ -2543,7 +2564,10 @@ export function dohelp() { /* int */
     if (n > 0) {
         sel = ptr_add(selected[0], 0).item.a_int - 1;
         free(addr_of(selected[0]));
-        (help_menu_items[sel].f)();
+        if (sel < 0)
+            ext_show_notice(-sel - 2); /* notices (API.md §2), js/ext/host.js: pages notice k as the license is paged */
+        else
+            (help_menu_items[sel].f)();
     }
     return ECMD_OK;
     } finally { stack_pop($frame); }
@@ -2646,6 +2670,7 @@ import { wizard } from "./flag.h.macros.js";
 import {
     BUFSZ, COLNO, DATAFILE, DEBUGHELP, FALSE, HELP, HISTORY, KEYHELP, LICENSE, OPTIONFILE,
     OPTMENUHELP, QBUFSZ, ROWNO, SHELP, TRUE, USAGEHELP, boolean, coordxy,
+    PORT_ID,
 } from "./global.h.js";
 import {
     ARTICLE_NONE, BOLT_LIM, CMDQ_KEY, CQ_CANNED, DEVTEAM_EMAIL, DEVTEAM_URL, ECMD_CANCEL, ECMD_OK,
@@ -2713,6 +2738,9 @@ import {
 import {
     init_list, init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import {
+    ext_help_notices, ext_map_description, ext_show_notice, ext_water_name,
+} from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, fnptr_t, ptr_add, ptr_to, struct, struct_assign, struct_copy,

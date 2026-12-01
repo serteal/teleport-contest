@@ -1,4 +1,4 @@
-/* NetHack 5.0	steal.c	$NHDT-Date: 1720895742 2024/07/13 18:35:42 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.132 $ */
+/* $NHDT-Header: NetHack 5.0 steal.c 2026/06/20_22:26:43 NetHack-5.0:1.144 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -786,8 +786,10 @@ export function mdrop_obj(
     mon,
     obj,
     verbosely) { /* void */
+    const $frame = stack_frame(); try {
     let omx = mon.mx, omy = mon.my;
     let unwornmask = obj.owornmask;
+    let objcopy = stack_struct(struct_obj); /* for update_mon_extrinsics() if obj gets used up */
     /* call distant_name() for its possible side-effects even if the result
        might not be printed, and do it before extracting obj from minvent */
     let obj_name = distant_name(obj, doname);
@@ -804,15 +806,21 @@ export function mdrop_obj(
     /* obj_no_longer_held(obj); -- done by place_object */
     if (verbosely && cansee(omx, omy))
         pline_mon(mon, _("%s drops %s."), Monnam(mon), obj_name);
+    /* flooreffects() might destroy obj (a worn item that burns up in
+       lava), so keep a copy for update_mon_extrinsics() to look at */
+    struct_assign(objcopy, obj);
     if (!flooreffects(obj, omx, omy, _("fall"))) {
         place_object(obj, omx, omy);
         stackobj(obj);
+    } else {
+        obj = objcopy;
     }
     /* do this last, after placing obj on floor; removing steed's saddle
        throws rider, possibly inflicting fatal damage and producing bones; this
        is why we had to call extract_from_minvent() with do_intrinsics=FALSE */
     if (!DEADMONSTER(mon) && unwornmask)
         update_mon_extrinsics(mon, obj, FALSE, TRUE);
+    } finally { stack_pop($frame); }
 }
 
 /* some monsters bypass the normal rules for moving between levels or
@@ -882,6 +890,7 @@ import {
 import { DEADMONSTER, engulfing_u } from "./monst.h.macros.js";
 import {
     LOST_DROPPED, LOST_NONE, LOST_STOLEN, LOST_THROWN, OBJ_DELETED, OBJ_FLOOR,
+    struct_obj,
 } from "./obj.h.js";
 import { Has_contents, any_quest_artifact, bimanual, carried } from "./obj.h.macros.js";
 import {
@@ -901,8 +910,10 @@ import { char, int, ord, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { assert, strchr, strcpy, strncmp } from "../rt/libc.js";
 import { stack_array, stack_var, static_array } from "../rt/locals.js";
+import { stack_struct } from "../rt/locals.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, ptr_to } from "../rt/struct.js";
+import { struct_assign } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";
 import { o_unleash } from "./apply.js";
 import { touch_artifact } from "./artifact.js";

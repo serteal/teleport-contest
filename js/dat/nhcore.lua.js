@@ -1,4 +1,4 @@
-export default String.raw`-- NetHack core nhcore.lua	$NHDT-Date: 1652196284 2022/05/10 15:24:44 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.0 $
+export default String.raw`
 --	Copyright (c) 2021 by Pasi Kallinen
 -- NetHack may be freely redistributed.  See license for details.
 -- This file contains lua code used by NetHack core.
@@ -45,7 +45,15 @@ function nh_callback_run(cb, ...)
    if (type(nh_lua_variables[cbname]) ~= "table") then
       nh_lua_variables[cbname] = {};
    end
+
+
+
+   local names = {};
    for k, v in pairs(nh_lua_variables[cbname]) do
+      names[#names + 1] = k;
+   end
+   table.sort(names);
+   for _, k in ipairs(names) do
       if (not _G[k](table.unpack{...})) then
          return false;
       end

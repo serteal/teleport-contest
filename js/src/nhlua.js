@@ -1,12 +1,17 @@
-/* NetHack 5.0	nhlua.c	$NHDT-Date: 1744963460 2025/04/18 00:04:20 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.153 $ */
+/* $NHDT-Header: NetHack 5.0 nhlua.c 2026/09/30_14:47:34 NetHack-5.0:1.175 $ */
 /*      Copyright (c) 2018 by Pasi Kallinen */
 /* NetHack may be freely redistributed.  See license for details. */
 
-/*
-#- include <lua5.3/lua.h>
-#- include <lua5.3/lualib.h>
-#- include <lua5.3/lauxlib.h>
-*/
+/* Sanity check: sandbox may be version specific.  Minimum and maximum LUA_VERSION_NUM
+ * expected by this version of NetHack. */
+export const NHL_MIN_VERSION_NUM_EXPECTED = 504;
+export const NHL_MAX_VERSION_NUM_EXPECTED = 505;
+
+export const LUA_VERSION_MAJOR_N = 5;
+export const LUA_VERSION_MINOR_N = 5;
+export const LUA_VERSION_RELEASE_N = 1;
+
+export const LUA_COPYRIGHT = "Lua 5.5.1  Copyright (C) 1994-2026 Lua.org, PUC-Rio";
 
 /*  */
 
@@ -41,6 +46,7 @@ const nhcore_call_available = static_array("nhcore_call_available", schar, NUM_N
     name: ptr_to(char),
 
     jb: jmp_buf,
+    pcall_depth: int,
 });
 
 const luapat = static_var("luapat", ptr_to("struct_lua_State"));   /* instance for file pattern matching */
@@ -70,6 +76,7 @@ export function l_nhcore_done() { /* void */
         gl.luacore = 0;
     }
     end_luapat();
+    free_questpager();
 }
 
 export function l_nhcore_call(callidx) { /* void */
@@ -1056,15 +1063,14 @@ export function get_table_boolean(L, name) { /* int */
     let boolstr = static_array("get_table_boolean.boolstr", ptr_to(char), null, [
         _("true"), _("false"), _("yes"), _("no"), 0
     ]);
-    /* static const int boolstr2i[] = { TRUE, FALSE, TRUE, FALSE, -1 }; */
+    let boolstr2i = static_array("get_table_boolean.boolstr2i", int, null, [ TRUE, FALSE, TRUE, FALSE, -1 ]);
     let ltyp;
     let ret = -1;
 
     lua_getfield(L, -1, name);
     ltyp = lua_type(L, -1);
     if (ltyp == LUA_TSTRING) {
-        ret = luaL_checkoption(L, -1, 0, boolstr);
-        /* nhUse(boolstr2i[0]); */
+        ret = boolstr2i[luaL_checkoption(L, -1, 0, boolstr)];
     } else if (ltyp == LUA_TBOOLEAN) {
         ret = lua_toboolean(L, -1);
     } else if (ltyp == LUA_TNUMBER) {
@@ -1997,15 +2003,27 @@ export function nhl_pcall(L, nargs, nresults, name) { /* int */
             nud[0].steps = nud[0].perpcall;
             nud[0].statctr = 0;
         }
-        case "setjmp": $goto = null; if (($jb = nud[0].jb[0], $jv)) {
-            /* panic, because we don't know if the game state is corrupt */
-            /* XXX can we get a lua stack trace as well? */
-            panic(_("Lua time exceeded %d:%s"), nud[0].sid,
-                  nud[0].name ? nud[0].name : _("(unknown)"));
-        } $jv = 0; }
+        /* only the outermost call sets the jump: a nested call (a
+           selection iterator's callback, a des.room contents function)
+           has returned, and its frame is gone, by the time the outer
+           chunk can run out of steps */
+        case "setjmp": if ($goto || (!nud[0].pcall_depth)) {
+            $goto = null; if (($jb = nud[0].jb[0], $jv)) {
+                /* panic, because we don't know if the game state is
+                   corrupt */
+                /* XXX can we get a lua stack trace as well? */
+                panic(_("Lua time exceeded %d:%s"), nud[0].sid,
+                      nud[0].name ? nud[0].name : _("(unknown)"));
+            } $jv = 0;
+        } }
     }
+    if (nud[0])
+        nud[0].pcall_depth++;
 
     rv = lua_pcall(L, nargs, nresults, 1);
+
+    if (nud[0])
+        nud[0].pcall_depth--;
 
     lua_remove(L, 1); /* remove handler */
 
@@ -2158,14 +2176,19 @@ export function nhl_loadlua(L, fname) { /* boolean */
 export const LOADCHUNKSIZE = shl64(1, 13);
 
 export function nhl_init(sbi) { /* lua_State * */
-    /* It would be nice to import EXPECTED from each build system. XXX */
-    /* And it would be nice to do it only once, but it's cheap. */
+    /* Sanity check */
 
-    if (NHL_VERSION_EXPECTED != LUA_VERSION_RELEASE_NUM) {
-        panic(
-            _("sandbox doesn't know this Lua version: this=%d != expected=%d "),
-            LUA_VERSION_RELEASE_NUM, NHL_VERSION_EXPECTED);
-    }
+if (LUA_VERSION_NUM < NHL_MIN_VERSION_NUM_EXPECTED
+    || LUA_VERSION_NUM > NHL_MAX_VERSION_NUM_EXPECTED) {
+        if (NHL_MIN_VERSION_NUM_EXPECTED == NHL_MAX_VERSION_NUM_EXPECTED)
+            panic(_("%sthis=%d != expected=%d"), _(SANDBOX_DOESNT_KNOW),
+                  LUA_VERSION_NUM, NHL_MIN_VERSION_NUM_EXPECTED);
+        else
+            panic(_("%sthis=%d, but expected %d to %d"), _(SANDBOX_DOESNT_KNOW),
+                  LUA_VERSION_NUM,
+                  NHL_MIN_VERSION_NUM_EXPECTED,
+                  NHL_MAX_VERSION_NUM_EXPECTED);
+}
 
     let L = nhlL_newstate(sbi, _("nhl_init"));
     if(!L) return null;
@@ -2205,7 +2228,7 @@ export function nhl_init(sbi) { /* lua_State * */
 
     return L;
 }
-export const NHL_VERSION_EXPECTED = 50408;
+export const SANDBOX_DOESNT_KNOW = "sandbox doesn't know this Lua version: ";
 
 export function nhl_done(L) { /* void */
     const $frame = stack_frame(); try {
@@ -2240,7 +2263,7 @@ export function load_lua(name, sbi) { /* boolean */
         break give_up;
     }
 
-    if (!nhl_loadlua(L, name)) {
+    if (!ext_build_level(addr_of(L), name) && !nhl_loadlua(L, name)) { /* a module level builder (API.md: definition.levels, the levels export), js/ext/host.js; 1 when it built the level, 0 loads the .lua file */
         ret = FALSE;
         break give_up;
     }
@@ -2251,52 +2274,17 @@ export function load_lua(name, sbi) { /* boolean */
 }
 
 export function get_lua_version() { /* const char * */
-    const $frame = stack_frame(); try {
-    let sbi = init_list(stack_struct(struct_nhl_sandbox_info), { flags: NHL_SB_VERSION, memlimit: 1 * 1024 * 1024, steps: 0,
-                             perpcall: 1 * 1024 * 1024 });
-
     if (chars[gl.lua_ver + 0] == 0) {
-        let L = nhl_init(sbi);
-
-        if (L) {
-            let len = stack_var(unsigned, 0);
-            let vs = 0;
-
-            /* LUA_VERSION yields "<major>.<minor>" although we check to see
-               whether it is "Lua-<major>.<minor>" and strip prefix if so;
-               LUA_RELEASE is <LUA_VERSION>.<LUA_VERSION_RELEASE> but doesn't
-               get set up as a lua global */
-            lua_getglobal(L, _("_RELEASE"));
-            if (lua_isstring(L, -1))
-                vs = lua_tolstring(L, -1, len);
-
-            else
-                vs = _(LUA_RELEASE), len[0] = strlen(vs);
-
-            if (!vs) {
-                lua_getglobal(L, _("_VERSION"));
-                if (lua_isstring(L, -1))
-                    vs = lua_tolstring(L, -1, len);
-
-                else
-                    vs = _(LUA_VERSION), len[0] = strlen(vs);
-            }
-            if (vs && len[0] < sizeof_member(gl, "lua_ver")) {
-                if (!strncmpi(vs, _("Lua"), 3)) {
-                    vs += 3;
-                    if (chars[vs] == ord('-') || chars[vs] == ord(' '))
-                        vs += 1;
-                }
-                strcpy(gl.lua_ver, vs);
-            }
-        }
-        nhl_done(L);
-
+	nh_snprintf(_("get_lua_version"), 0, gl.lua_ver, sizeof_member(gl, "lua_ver"),
+		_("%d.%d.%d"),
+		LUA_VERSION_MAJOR_N,
+		LUA_VERSION_MINOR_N,
+		LUA_VERSION_RELEASE_N
+	);
         if (sizeof_string(LUA_COPYRIGHT) <= sizeof_member(gl, "lua_copyright"))
             strcpy(gl.lua_copyright, _(LUA_COPYRIGHT));
     }
     return gl.lua_ver;
-    } finally { stack_pop($frame); }
 }
 
 /***
@@ -2668,6 +2656,9 @@ function nhlL_newstate(sbi, name) { /* lua_State * */
             return null;
         nud.L = null;
         nud.memlimit = sbi.memlimit;
+
+        nud.pcall_depth = 0;
+
         nud.perpcall = 0; /* set up below, if needed */
         nud.steps = 0;
         nud.osteps = 0;
@@ -2680,15 +2671,12 @@ function nhlL_newstate(sbi, name) { /* lua_State * */
         nud.sid = ++gl.lua_sid;
     }
 
-    let L = lua_newstate(nhl_alloc, addr_of(nud)
-
-                               );
+    let L = lua_newstate(nhl_alloc, addr_of(nud));
     if (!L)
         panic(_("NULL lua_newstate"));
 
     if(nud) nud.L = L;
     lua_atpanic(L, nhl_panic);
-
     lua_setwarnf(L, nhl_warn, addr_of(L));
 
     if (nud && (sbi.steps || sbi.perpcall)) {
@@ -2771,9 +2759,10 @@ import { LUA_GNAME, struct_luaL_Reg } from "./lauxlib.h.js";
 import { luaL_checkstring, luaL_optstring } from "./lauxlib.h.macros.js";
 import { debugpline4 } from "./lint.h.macros.js";
 import {
-    LUA_COPYRIGHT, LUA_GCCOUNT, LUA_GCCOUNTB, LUA_MASKCOUNT, LUA_MULTRET, LUA_OK, LUA_REGISTRYINDEX,
-    LUA_RELEASE, LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNONE, LUA_TNUMBER, LUA_TSTRING,
-    LUA_TTABLE, LUA_VERSION, LUA_VERSION_RELEASE_NUM, lua_Integer, struct_lua_Debug,
+    LUA_GCCOUNT, LUA_GCCOUNTB, LUA_MASKCOUNT, LUA_MULTRET, LUA_OK, LUA_REGISTRYINDEX,
+    LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNONE, LUA_TNUMBER, LUA_TSTRING,
+    LUA_TTABLE, lua_Integer, struct_lua_Debug,
+    LUA_VERSION_NUM,
 } from "./lua.h.js";
 import {
     lua_call, lua_insert, lua_isnil, lua_istable, lua_newtable, lua_pcall, lua_pop,
@@ -2827,9 +2816,10 @@ import {
     lua_gettable, lua_gettop, lua_isstring, lua_newstate, lua_next, lua_pushboolean,
     lua_pushinteger, lua_pushnil, lua_pushstring, lua_pushvalue, lua_rawset, lua_setfield,
     lua_setglobal, lua_sethook, lua_setmetatable, lua_settable, lua_settop, lua_setwarnf,
-    lua_toboolean, lua_tolstring, lua_type, luaopen_base, luaopen_coroutine, luaopen_debug,
+    lua_toboolean, lua_type, luaopen_base, luaopen_coroutine, luaopen_debug,
     luaopen_math, luaopen_os, luaopen_string, luaopen_table, luaopen_utf8,
 } from "../rt/lua.js";
+import { ext_build_level } from "../rt/port.js";
 import { setjmp_caught } from "../rt/setjmp.js";
 import { _ } from "../rt/strings.js";
 import {
@@ -2850,7 +2840,7 @@ import { init_uhunger } from "./eat.js";
 import { panic } from "./end.js";
 import { paniclog } from "./files.js";
 import { long_to_any } from "./hack.js";
-import { eos, ing_suffix, s_suffix, strncmpi } from "./hacklib.js";
+import { eos, ing_suffix, nh_snprintf, s_suffix } from "./hacklib.js";
 import { addinv_nomerge, freeinv, update_inventory, useupall } from "./invent.js";
 import { extract_nobj } from "./mkobj.js";
 import { mongone } from "./mon.js";
@@ -2862,6 +2852,7 @@ import { objects } from "./objects.js";
 import { an, makeplural, makesingular } from "./objnam.js";
 import { get_option_value, nh_getenv } from "./options.js";
 import { impossible, livelog_printf, pline, verbalize } from "./pline.js";
+import { free_questpager } from "./questpgr.js";
 import { rn2, rng_log_set_caller } from "./rnd.js";
 import { sfi_unsigned } from "./sfbase.js";
 import { obfree } from "./shk.js";

@@ -1,4 +1,4 @@
-/* NetHack 5.0	end.c	$NHDT-Date: 1720397752 2024/07/08 00:15:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.315 $ */
+/* $NHDT-Header: NetHack 5.0 end.c 2026/06/20_22:26:43 NetHack-5.0:1.353 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -70,9 +70,12 @@ export function done2() { /* int */
             u.usleep = 0;
         }
 
-        if (abandon_tutorial)
+        if (abandon_tutorial) {
+            /* mention_decor can be processed now */
+            rcfile_only_this_option(opt_mention_decor);
             schedule_goto(u.ucamefrom, UTOTYPE_ATSTAIRS,
                           _("Resuming regular play."), 0);
+        }
         return ECMD_OK;
     }
 
@@ -211,6 +214,10 @@ export function done_in_by(mtmp, how) { /* void */
         }
     }
 
+    if (ext_killer(mtmp)) { /* content killer (API.md §2, export const content), js/ext/host.js: the type's killer, else 0 */
+        strcpy(buf, ext_killer(mtmp));
+        svk.killer.format = KILLED_BY_AN;
+    }
     strcpy(svk.killer.name, buf);
 
     /* might need to fix up multi_reason if 'mtmp' caused the reason */
@@ -433,7 +440,7 @@ function disclose(how, taken) { /* void */
     let qbuf = stack_array(char, QBUFSZ);
     let ask = FALSE;
 
-    if (gi.invent && !done_stopprint()) {
+    if ((gi.invent || ext_stash(0)) && !done_stopprint()) { /* stashState (API.md §2), js/ext/host.js: ext_stash(i) is the i-th stash, null after the last */
         if (taken)
             sprintf(qbuf, _("Do you want to see what you had when you %s?"), (how == QUIT) ? _("quit") : _("died"));
         else
@@ -448,6 +455,7 @@ function disclose(how, taken) { /* void */
             iflags.force_invmenu = FALSE;
             display_inventory(0, TRUE);
             container_contents(gi.invent, TRUE, TRUE, FALSE);
+            ext_stash_contents(); /* stashState (API.md §2), js/ext/host.js: each stash's contents, alone */
         }
         if (c == ord('q'))
             program_state.stopprint++;
@@ -1009,6 +1017,7 @@ function really_done(how) { /* void */
     } else
         taken = FALSE; /* lint; assert( !bones_ok ); */
 
+    ext_stash_fetch(); /* stashState (API.md §2, export const definition), js/ext/host.js: a stash on a saved level is taken out before its file goes */
     clearlocks();
 
     if (have_windows)
@@ -1043,6 +1052,7 @@ function really_done(how) { /* void */
                     obj.spe = 0; /* ordinary box with cat corpse in it */
             }
         }
+        ext_stash_identify(); /* stashState (API.md §2), js/ext/host.js: each stash identified, like the pack */
 
         if (strcmp(flags.end_disclose, _("none")))
             disclose(how, taken);
@@ -1094,6 +1104,13 @@ function really_done(how) { /* void */
         umoney = money_cnt(gi.invent);
         tmp = u.umoney0;
         umoney += hidden_gold(TRUE); /* accumulate gold from containers */
+        { /* stashState (API.md §2): each stash's gold counts as carried (ext_stash, js/ext/host.js) */
+            let si;
+            let sb;
+
+            for (si = 0; (sb = ext_stash(si)) != null; si++)
+                umoney += contained_gold(sb, TRUE);
+        }
         tmp = umoney - tmp;          /* net gain */
 
         if (tmp < 0)
@@ -1195,6 +1212,13 @@ function really_done(how) { /* void */
                 ptr_add(val.list, i).count = 0;
             }
         get_valuables(gi.invent);
+        { /* stashState (API.md §2): each stash's gems count as carried (ext_stash, js/ext/host.js) */
+            let si;
+            let sb;
+
+            for (si = 0; (sb = ext_stash(si)) != null; si++)
+                get_valuables(sb.cobj);
+        }
 
         /* add points for collected valuables */
         for (val = gv.valuables[0]; val.list; val = ptr_add(val, 1))
@@ -1207,6 +1231,13 @@ function really_done(how) { /* void */
 
         /* count the points for artifacts */
         artifact_score(gi.invent, TRUE, endwin);
+        { /* stashState (API.md §2): each stash's artifacts score as carried (ext_stash, js/ext/host.js) */
+            let si;
+            let sb;
+
+            for (si = 0; (sb = ext_stash(si)) != null; si++)
+                artifact_score(sb.cobj, TRUE, endwin);
+        }
 
         uchars[gv.viz_array[0] + 0] |= IN_SIGHT; /* need visibility for naming */
         mtmp = gm.mydogs;
@@ -1240,6 +1271,13 @@ function really_done(how) { /* void */
 
         if (!done_stopprint())
             artifact_score(gi.invent, FALSE, endwin); /* list artifacts */
+        if (!done_stopprint()) { /* stashState (API.md §2): each stash's artifacts listed (ext_stash, js/ext/host.js) */
+            let si;
+            let sb;
+
+            for (si = 0; (sb = ext_stash(si)) != null; si++)
+                artifact_score(sb.cobj, FALSE, endwin);
+        }
 
         /* list valuables here */
         for (val = gv.valuables[0]; val.list; val = ptr_add(val, 1)) {
@@ -1438,7 +1476,6 @@ export function container_contents(
     nomux_capture_write_input_boundary();
 
     l_nhcore_call(NHCORE_GAME_EXIT);
-
     /* don't bother to try to release memory if we're in panic mode, to
        avoid trouble in case that happens to be due to memory problems */
     if (!program_state.panicking) {
@@ -1665,6 +1702,7 @@ import {
     FAKE_AMULET_OF_YENDOR, FIRST_AMULET, FIRST_REAL_GEM, LAST_GLASS_GEM, LAST_REAL_GEM,
     POT_RESTORE_ABILITY, POT_WATER, SPE_BOOK_OF_THE_DEAD, STATUE,
 } from "./objects.h.js";
+import { opt_mention_decor } from "./optlist.h.js";
 import { TIMEOUT, UNCHANGING } from "./prop.h.js";
 import { IS_GRAVE, levl } from "./rm.h.macros.js";
 import { Sfi_kinfo, Sfo_kinfo } from "./savefile.h.macros.js";
@@ -1687,6 +1725,9 @@ import {
     strcat, strchr, strcmp, strcpy, strlen, vsnprintf,
 } from "../rt/libc.js";
 import { stack_array, stack_struct, stack_var, static_array, static_var } from "../rt/locals.js";
+import {
+    ext_killer, ext_stash, ext_stash_contents, ext_stash_fetch, ext_stash_identify,
+} from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, ptr_add, ptr_to, ref_of, sizeof_member, struct, struct_assign, view_of,
@@ -1700,6 +1741,7 @@ import { lift_covet_and_placebc } from "./ball.js";
 import { can_make_bones, savebones } from "./bones.js";
 import { bot } from "./botl.js";
 import { getnow, midnight, night } from "./calendar.js";
+import { rcfile_only_this_option } from "./cfgfiles.js";
 import { cmdq_add_ec, isok, paranoid_query, yn_function } from "./cmd.js";
 import {
     disclosure_options, disp, flags, ga, gb, gd, gg, gh, gi, gk, gm, gn, gt, gu, gv, gy, iflags,
@@ -1751,6 +1793,7 @@ import { d, rn2 } from "./rnd.js";
 import { Goodbye } from "./role.js";
 import { dosave0, freedynamicdata } from "./save.js";
 import { finish_paybill, obfree, paybill } from "./shk.js";
+import { contained_gold } from "./shk.js";
 import { shkname, shkname_is_pname } from "./shknam.js";
 import { soundprocs } from "./sounds.js";
 import { sysopt } from "./sys.js";

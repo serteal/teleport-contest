@@ -1,4 +1,4 @@
-/* NetHack 5.0	eat.c	$NHDT-Date: 1740534854 2025/02/25 17:54:14 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.344 $ */
+/* $NHDT-Header: NetHack 5.0 eat.c 2026/07/31_10:25:58 NetHack-5.0:1.358 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -327,6 +327,11 @@ function touchfood(otmp) { /* struct obj * */
 export function food_disappears(obj) { /* void */
     if (obj == svc.context.victual.piece)
         struct_assign(svc.context.victual, zero_victual); /* victual.piece = 0, .o_id = 0 */
+
+    if (obj == svc.context.tin.tin) {
+        svc.context.tin.tin = null;
+        svc.context.tin.o_id = 0;
+    }
 
     if (obj.timed)
         obj_stop_timers(obj);
@@ -2003,12 +2008,6 @@ function fprefx(otmp) { /* boolean */
                   singular(otmp, xname));
         } else if (!$goto && (otmp.otyp == APPLE && otmp.cursed && !Sleep_resistance())) {
             ; /* skip core joke; feedback deferred til fpostfx() */
-
-        /* KMH -- Why should Unix have all the fun?
-           We check MACOS before UNIX to get the Apple-specific apple
-           message; the '#if UNIX' code will still kick in for pear. */
-        } else if (!$goto && (otmp.otyp == APPLE)) {
-            pline(_("Delicious!  Must be a Macintosh!"));
         } else if (!$goto && (otmp.otyp == APPLE || otmp.otyp == PEAR)) {
             if (!Hallucination()) {
                 pline(_("Core dumped."));

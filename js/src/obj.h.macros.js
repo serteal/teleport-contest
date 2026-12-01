@@ -138,13 +138,15 @@ export function mcarried(o) { return +(o.where == OBJ_MINVENT); }
 export function Has_contents(o) { return (/* (Is_container(o) || (o)->otyp == STATUE) && */
      +(o.cobj != null)); }
 
-export function Is_container(o) { return +(o.otyp >= LARGE_BOX && o.otyp <= BAG_OF_TRICKS); }
-export function Is_box(o) { return +(o.otyp == LARGE_BOX || o.otyp == CHEST); }
+export function Is_container(o) { return ((o.otyp >= LARGE_BOX && o.otyp <= BAG_OF_TRICKS) || ext_is_box(o.otyp) ? 1 : 0); }
+
+export function Is_box(o) { return (o.otyp == LARGE_BOX || o.otyp == CHEST || ext_is_box(o.otyp) ? 1 : 0); }
+
 export function Is_mbag(o) { return +(o.otyp == BAG_OF_HOLDING || o.otyp == BAG_OF_TRICKS); }
 export function SchroedingersBox(o) { return +(o.otyp == LARGE_BOX && o.spe == 1); }
 /* usually waterproof; random chance to be subjected to leakage if cursed;
    excludes statues, which aren't vulnerable to water even when cursed */
-export function Waterproof_container(o) { return +(o.otyp == OILSKIN_SACK || o.otyp == ICE_BOX || Is_box(o)); }
+export function Waterproof_container(o) { return (o.otyp == OILSKIN_SACK || o.otyp == ICE_BOX || Is_box(o) ? 1 : 0); }
 
 /* dragon gear */
 export function Is_dragon_scales(obj) { return +(obj.otyp >= GRAY_DRAGON_SCALES && obj.otyp <= YELLOW_DRAGON_SCALES); }
@@ -263,3 +265,4 @@ import { pm_to_cham } from "./mon.js";
 import { dmgtype } from "./mondata.js";
 import { mons } from "./monst.js";
 import { objects } from "./objects.js";
+import { ext_is_box } from "./objects.js";

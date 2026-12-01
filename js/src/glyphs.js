@@ -687,16 +687,23 @@ export function dump_all_glyphids(fp) { /* void */
 
 export function wizcustom_glyphids(win) { /* void */
     let glyphnum;
-    let id;
+    let idx;
+    let ids;
 
     if (!glyphid_cache[0])
         return;
+    ids = ref_to(ptr_to(char), addr_of(alloc(MAX_GLYPH * sizeof(ptr_to(char)))));
+    for (glyphnum = 0; glyphnum < MAX_GLYPH; ++glyphnum)
+        ids[glyphnum] = 0;
+    for (idx = 0; idx < glyphid_cache_size[0]; ++idx)
+        if (ptr_add(glyphid_cache[0], idx).id)
+            ids[ptr_add(glyphid_cache[0], idx).glyphnum] = ptr_add(glyphid_cache[0], idx).id;
     for (glyphnum = 0; glyphnum < MAX_GLYPH; ++glyphnum) {
-        id = find_glyphid_in_cache_by_glyphnum(glyphnum);
-        if (id) {
-            wizcustom_callback(win, glyphnum, id);
+        if (ids[glyphnum]) {
+            wizcustom_callback(win, glyphnum, ids[glyphnum]);
         }
     }
+    free(addr_of(ids));
 }
 
 function parse_id(
@@ -853,7 +860,8 @@ function parse_id(
                                      ? obj_descr[i].oc_name
                                      : obj_descr[i].oc_descr;
                         strcpy(buf[0], _("G_"));
-                        if (glyph_is_normal_piletop_obj(glyph))
+                        if (glyph_is_normal_piletop_obj(glyph)
+                            || glyph_is_piletop_generic_obj(glyph))
                             strcat(buf[0], _("piletop_"));
                         strcat(buf[0], buf2);
                         strcat(buf[0], buf3);
@@ -935,6 +943,8 @@ function parse_id(
                         j = glyph - GLYPH_SWALLOW_OFF;
                         cmap = glyph_to_swallow(glyph);
                         mnum = Math.trunc(j / ((S_sw_br - S_sw_tl) + 1));
+                        if (!attacktype(mons[mnum], AT_ENGL))
+                            skip_this_one = TRUE;
                         strcpy(buf[3], _("swallow "));
                         strcat(buf[3], monsdump[mnum].nm);
                         strcat(buf[3], _(" "));
@@ -1022,7 +1032,7 @@ function parse_id(
             }
         }
         /* permonst entries */
-        for (i = 0; i <= pm_count; ++i) {
+        for (i = 0; i < pm_count; ++i) {
             if (!strcmpi(loadsyms[i + pm_offset].name + 2, id + 2)) {
                 findwhat.findtype = find_pm;
                 findwhat.val = i + 1; /* starts at 1 */
@@ -1086,6 +1096,7 @@ import {
     glyph_is_male_pet, glyph_is_male_statue, glyph_is_male_statue_piletop, glyph_is_monster,
     glyph_is_normal_female_monster, glyph_is_normal_male_monster, glyph_is_normal_piletop_obj,
     glyph_is_nothing, glyph_is_object, glyph_is_ridden_female_monster, glyph_is_ridden_male_monster,
+    glyph_is_piletop_generic_obj,
     glyph_is_statue, glyph_is_swallow, glyph_is_unexplored, glyph_is_warning,
     glyph_to_body_corpsenm, glyph_to_explosion, glyph_to_mon, glyph_to_obj,
     glyph_to_statue_corpsenm, glyph_to_swallow,
@@ -1094,6 +1105,7 @@ import { BUFSZ, FALSE, QBUFSZ, TRUE } from "./global.h.js";
 import { strcmpi } from "./global.h.macros.js";
 import { Snprintf } from "./hacklib.h.macros.js";
 import { uint32 } from "./integer.h.js";
+import { AT_ENGL } from "./monattk.h.js";
 import {
     GOLD_PIECE, LAND_MINE, NUM_OBJECTS, POT_GAIN_ABILITY, POT_WATER, RIN_ADORNMENT,
     RIN_PROTECTION_FROM_SHAPE_CHAN, SCR_BLANK_PAPER, SCR_ENCHANT_ARMOR, SCR_MAIL,
@@ -1114,6 +1126,7 @@ import {
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, fnptr_t, ptr_add, ptr_to, record_or_opaque, struct, struct_assign, view_of,
+    ref_to,
     void_t,
 } from "../rt/struct.js";
 import { alloc, dupstr } from "./alloc.js";
@@ -1124,6 +1137,7 @@ import { glyphmap } from "./display.js";
 import { monsdump } from "./earlyarg.js";
 import { panic } from "./end.js";
 import { unicodeval_to_utf8str } from "./hacklib.js";
+import { attacktype } from "./mondata.js";
 import { mons } from "./monst.js";
 import { obj_descr, objects } from "./objects.js";
 import { loadsyms } from "./symbols.js";

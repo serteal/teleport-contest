@@ -1,4 +1,5 @@
-/* NetHack 5.0	symbols.c	$NHDT-Date: 1736530208 2025/01/10 09:30:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.123 $ */
+/* $NHDT-Header: NetHack 5.0 symbols.c 2026/11/04_00:49:44 NetHack-5.0:1.136 $ */
+/* Copyright (c) Michael Allison 2024. */
 /* Copyright (c) NetHack Development Team 2020.                   */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -794,7 +795,7 @@ export function do_symset(rogueflag) { /* int */
     let symset_pick = stack_var(ptr_to(struct_mi), null);
     let ready_to_switch = FALSE,
             nothing_to_do = FALSE;
-    let symset_name, fmtstr = stack_array(char, 20);
+    let symset_name;
     let sl;
     let res, which_set, setcount = 0, chosen = -2, defindx = 0;
     let clr = NO_COLOR;
@@ -837,7 +838,6 @@ export function do_symset(rogueflag) { /* int */
             return TRUE;
         }
 
-        sprintf(fmtstr, _("%%-%ds %%s"), biggest + 2);
         tmpwin = create_nhwindow()(NHW_MENU);
         start_menu()(tmpwin, MENU_BEHAVE_STANDARD);
         struct_assign(any, cg.zeroany);
@@ -864,7 +864,11 @@ export function do_symset(rogueflag) { /* int */
                 any.a_int = sl.idx + 2;
                 if (symset_name && !strcmpi(sl.name, symset_name))
                     defindx = any.a_int;
-                sprintf(buf, fmtstr, sl.name, sl.desc ? sl.desc : _(""));
+                if (iflags.menu_tab_sep) {
+                    sprintf(buf, _("%s\t%s"), sl.name, sl.desc ? sl.desc : _(""));
+                } else {
+                    sprintf(buf, _("%-*s %s"), biggest + 2, sl.name, sl.desc ? sl.desc : _(""));
+                }
                 add_menu(tmpwin, nul_glyphinfo, any, 0, 0,
                          ATR_NONE, clr, buf,
                          (any.a_int == defindx) ? MENU_ITEMFLAGS_SELECTED
@@ -1033,6 +1037,7 @@ import {
 import { alloc, dupstr } from "./alloc.js";
 import { config_error_add } from "./cfgfiles.js";
 import { cg, gc, go, gp, gr, gs, u } from "./decl.js";
+import { iflags } from "./decl.js";
 import { nul_glyphinfo, reset_glyphmap } from "./display.js";
 import { def_monsyms, def_oc_syms, def_r_oc_syms, def_warnsyms, defsyms } from "./drawing.js";
 import { read_sym_file } from "./files.js";

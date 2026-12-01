@@ -1,4 +1,4 @@
-/* NetHack 5.0	mon.c	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.621 $ */
+/* $NHDT-Header: NetHack 5.0 mon.c 2026/11/02_21:05:17 NetHack-5.0:1.643 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Derek S. Ray, 2015. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -635,10 +635,10 @@ function make_corpse(mtmp, corpseflags) { /* struct obj * */
         free_mgivenname(mtmp);
         newsym(x, y);
         return obj[0];
-    case NON_PM: case LEAVESTATUE: case NUMMONS: /* never use as index */
+    case NON_PM: case LEAVESTATUE: /* never use as index */
         break;
 
-    /* #if (NH_DEVEL_STATUS != NH_STATUS_RELEASED): not in this build */
+    /* #if 0: not in this build */
 
     case "default_1": default:
 
@@ -967,20 +967,25 @@ export function movemon_singlemon(mtmp) { /* boolean */
        off the map too; gd_move() decides whether the temporary
        corridor can be removed and guard discarded (via clearing
        mon->isgd flag so that dmonsfree() will get rid of mon) */
-    if (mtmp.isgd && !mtmp.mx && !(mtmp.mstate & MON_MIGRATING)) {
+    if (PARKEDMONSTER(mtmp) && !(mtmp.mstate & MON_MIGRATING)) {
         /* parked at <0,0>; eventually isgd should get set to false */
         if (svm.moves > mtmp.mlstmv) {
             gd_move(mtmp);
             mtmp.mlstmv = svm.moves;
         }
+        mtmp.movement = 0;
         return FALSE;
     }
-    if (DEADMONSTER(mtmp))
+    if (DEADMONSTER(mtmp)) {
+        mtmp.movement = 0;
         return FALSE;
+    }
 
     /* monster isn't on this map anymore */
-    if (mon_offmap(mtmp))
+    if (mon_offmap(mtmp)) {
+        mtmp.movement = 0;
         return FALSE;
+    }
 
     m_everyturn_effect(mtmp);
 
@@ -1135,7 +1140,7 @@ export function m_consume_obj(mtmp, otmp) { /* void */
     } else if (otmp == uchain) {
         unpunish(); /* frees uchain */
     } else {
-        let deadmimic, slimer;
+        let deadmimic, slimer, pyroegg;
         let poly, grow, heal, eyes, mstone, vis = canseemon(mtmp);
         let corpsenm = (otmp.otyp == CORPSE ? otmp.corpsenm : NON_PM);
 
@@ -1143,6 +1148,8 @@ export function m_consume_obj(mtmp, otmp) { /* void */
                                               || corpsenm == PM_LARGE_MIMIC
                                               || corpsenm == PM_GIANT_MIMIC));
         slimer = +(otmp.otyp == GLOB_OF_GREEN_SLIME);
+        /* not 'corpsenm', which is only set for corpses */
+        pyroegg = +(otmp.otyp == EGG && otmp.corpsenm == PM_PYROLISK);
         poly = polyfood(otmp);
         grow = mlevelgain(otmp);
         heal = mhealup(otmp);
@@ -1175,7 +1182,7 @@ export function m_consume_obj(mtmp, otmp) { /* void */
             mcureblindness(mtmp, canseemon(mtmp));
         if (ispet && deadmimic)
             quickmimic(mtmp);
-        if (otmp.otyp == EGG && corpsenm == PM_PYROLISK)
+        if (pyroegg)
             explode(mtmp.mx, mtmp.my, -11, d(3, 6), 0, EXPL_FIERY);
         if (corpsenm != NON_PM)
             mon_givit(mtmp, mons[corpsenm]);
@@ -1278,7 +1285,8 @@ export function meatobj(mtmp) { /* int */ /* for gelatinous cubes */
         /* avoid special items; once hero picks them up, they'll cease
            being special, becoming eligible for engulf and devore if
            dropped again */
-        if (is_mines_prize(otmp) || is_soko_prize(otmp))
+        if (is_mines_prize(otmp) || is_soko_prize(otmp)
+            || ext_fixed(otmp.otyp)) /* content fixed (API.md §2), js/ext/host.js */
             continue;
 
         /* touch sensitive items */
@@ -1337,6 +1345,9 @@ export function meatobj(mtmp) { /* int */ /* for gelatinous cubes */
         /* lastly, edible items; yum! */
         } else {
             /* devour */
+            let pyroegg = +(otmp.otyp == EGG
+                               && otmp.corpsenm == PM_PYROLISK);
+
             ++count;
             if (cansee(mtmp.mx, mtmp.my)) {
                 /* (see above; distant_name() sometimes has side-effects */
@@ -1358,6 +1369,9 @@ export function meatobj(mtmp) { /* int */ /* for gelatinous cubes */
             ptr = mtmp.data;
             if (ptr != original_ptr)
                 return !ptr ? 2 : 1;
+            /* a pyrolisk egg's explosion can burn up otmp2, so stop */
+            if (pyroegg)
+                otmp2 = null;
         }
 
         /* Engulf & devour is instant, so don't set meating */
@@ -1701,6 +1715,8 @@ export function can_carry(mtmp, otmp) { /* int */
 
     if (notake(mdat))
         return 0; /* can't carry anything */
+    if (ext_fixed(otyp)) /* content fixed (API.md §2, export const content), js/ext/host.js: the fixture's line, else 0 */
+        return 0;
 
     if (!can_touch_safely(mtmp, otmp))
         return 0;
@@ -2455,9 +2471,9 @@ function m_detach(
         shkgone(mtmp);
     if (mtmp.wormno)
         wormgone(mtmp);
+    mtmp.mstate = and64(mtmp.mstate, ~TERRAIN_FALLOUT_MASK);
     if (In_endgame(u.uz))
         mtmp.mstate = or64(mtmp.mstate, MON_ENDGAME_FREE);
-
     if ((mtmp.mstate & MON_DETACH) != 0) {
         impossible(_("m_detach: %s is already detached?"),
                    minimal_monnam(mtmp, FALSE));
@@ -2544,6 +2560,11 @@ function lifesaved_monster(mtmp) { /* void */
                       mon_nam(mtmp));
             mtmp.mhp = 0;
         }
+    } else if (ext_monster_lifesave(mtmp)) { /* extension hook monster_lifesave (API.md §3), js/ext/host.js; 1: a listener saved the monster */
+        mtmp.mcanmove = 1;
+        mtmp.mfrozen = 0;
+        set_mon_min_mhpmax(mtmp, 10);
+        mtmp.mhp = mtmp.mhpmax;
     }
 }
 
@@ -3055,6 +3076,7 @@ export function monkilled(
         if (rxt)
             pline(_("May %s %s in peace."), noit_mon_nam(mdef), rxt);
     }
+    ext_monster_killed(mdef, FALSE); /* extension hook monster_killed, how other (API.md §3), js/ext/host.js; no answer */
     return;
 }
 
@@ -3067,6 +3089,8 @@ export function set_ustuck(mtmp) { /* void */
 
     disp.botl = TRUE;
     u.ustuck = mtmp;
+    if (u.ustuck_mid)
+        u.ustuck_mid = 0;
     if (!u.ustuck) {
         u.uswallow = 0;
         u.uswldtim = 0;
@@ -3355,6 +3379,7 @@ export function xkilled(
 
     /* malign was already adjusted for u.ualign.type and randomization */
     adjalign(mtmp.malign);
+    ext_monster_killed(mtmp, TRUE); /* extension hook monster_killed, how hero (API.md §3), js/ext/host.js; every listener runs, no answer */
 
     /* #if 0: not in this build */
 
@@ -3539,6 +3564,7 @@ export function elemental_clog(mon) { /* void */
         if (mtmp) {
             let mx = mtmp.mx, my = mtmp.my;
 
+            mtmp.mstate = and64(mtmp.mstate, ~TERRAIN_FALLOUT_MASK);
             mtmp.mstate = or64(mtmp.mstate, MON_OBLITERATE);
             mongone(mtmp);
             /* places in the code might still reference mtmp->mx, mtmp->my */
@@ -3656,6 +3682,7 @@ export function mnearto(
            but for the moment it is leaving */
         mon_leaving_level(othermon);
         othermon.mx = othermon.my = 0; /* 'othermon' is not on the map */
+        othermon.mstate = and64(othermon.mstate, ~TERRAIN_FALLOUT_MASK);
         othermon.mstate = or64(othermon.mstate, MON_OFFMAP);
     }
 
@@ -4021,6 +4048,9 @@ export function normal_shape(mon) { /* void */
         let mcan = mon.mcan;
 
         newcham(mon, mons[mcham], NC_SHOW_MSG);
+        /* reverting might have killed it */
+        if (DEADMONSTER(mon))
+            return;
         mon.cham = NON_PM;
         /* newcham() may uncancel a polymorphing monster; override that */
         if (mcan)
@@ -5009,6 +5039,10 @@ export function newcham(
     if (!(mtmp.misc_worn_check & W_ARMG))
         mselftouch(mtmp, _("No longer petrify-resistant, "),
                    +!svc.context.mon_moving);
+    /* a wielded cockatrice corpse petrifies the new form outright */
+    if (DEADMONSTER(mtmp))
+        return 1; /* polymorph itself succeeded */
+    maybe_set_terrain_effects(mtmp, olddata);
     check_gear_next_turn(mtmp);
 
     /* This ought to re-test can_carry() on each item in the inventory
@@ -5056,6 +5090,64 @@ export function newcham(
 
     return 1;
     } finally { stack_pop($frame); }
+}
+
+export function maybe_set_terrain_effects(mtmp, oldmdat) { /* boolean */
+    let mdat = mtmp.data;
+    let changed = FALSE;
+
+    /* mtmp is in liquid */
+    if (is_pool(mtmp.mx, mtmp.my) || Is_waterlevel(u.uz)
+         || is_lava(mtmp.mx, mtmp.my)
+         || IS_FOUNTAIN(levl()[mtmp.mx][mtmp.my].typ)) {
+            /* mtmp is a non-flyer/floater/levitator */
+        let above_water = +((is_flyer(mdat) || is_floater(mdat))
+                     && !(mtmp == u.usteed && (Flying() || Levitation()))),
+                was_above_water = (oldmdat
+                     && ((is_flyer(oldmdat) || is_floater(oldmdat))
+                         && !(mtmp == u.usteed && (Flying() || Levitation()))) ? 1 : 0);
+
+        if (!above_water) {
+                changed = +(!oldmdat || (above_water != was_above_water));
+            gp.pending_terrain_effects |= nonflyer_vs_liquid;
+            mtmp.mstate = or64(mtmp.mstate, nonflyer_vs_liquid);
+        }
+
+        /* swimmer/amphibious/breathless to something that is not */
+        if (!cant_drown(mdat)) {
+            if (!changed)
+                changed =
+                    +(!oldmdat || (cant_drown(oldmdat) != cant_drown(mdat)));
+            gp.pending_terrain_effects |= candrown_vs_liquid;
+            mtmp.mstate = or64(mtmp.mstate, candrown_vs_liquid);
+        }
+    }
+    /* TODO: handle other terrains that could be harmful to a
+       revived mon or polymorphed mon */
+
+    return changed;
+}
+
+/*
+ * The terrain is what it is, but the monster changed
+ * in some way (polymorphed or newly revived), and has
+ * been flagged as problematic with the terrain.
+ */
+export function terrain_effects() { /* void */
+    let mtmp, mtmp2;
+
+    for (mtmp = fmon(); mtmp; mtmp = mtmp2) {
+        mtmp2 = mtmp.nmon;
+        if ((mtmp.mstate & TERRAIN_FALLOUT_MASK) != 0) {
+            /* nonflyer_vs_liquid */
+            if (!DEADMONSTER(mtmp)
+                && ((mtmp.mstate & (nonflyer_vs_liquid | candrown_vs_liquid)) != 0))
+                minliquid(mtmp);
+
+            /* always clear these bits, even if DEADMONSTER */
+            mtmp.mstate = and64(mtmp.mstate, ~TERRAIN_FALLOUT_MASK);
+        }
+    }
 }
 
 /* sometimes an egg will be special */
@@ -5450,8 +5542,9 @@ export function adj_erinys(abuse) { /* void */
         pm.mattk[2].damd = 4;
     }
 
-    /* also adjust level and difficulty */
-    pm.mlevel = schar(min(unsigned(7 + u.ualign.abuse), 50));
+    /* also adjust level and difficulty;
+       mlevel >= 50 has a special meaning, so don't exceed 49 */
+    pm.mlevel = schar(min(unsigned(7 + u.ualign.abuse), 49));
     pm.difficulty = uchar(min(unsigned(10 + Math.trunc(u.ualign.abuse / 3)), 25));
 }
 
@@ -5595,6 +5688,7 @@ import {
     NC_SHOW_MSG, NC_VIA_WAND_OR_SPELL, NO_MM_FLAGS, NO_NC_FLAGS, ONAME_NO_FLAGS, RLOC_MSG,
     RLOC_NOMSG, STOMACH, SUPPRESS_HALLUCINATION, SUPPRESS_INVISIBLE, SUPPRESS_IT, SUPPRESS_NAME,
     SUPPRESS_SADDLE, TAINT_AGE, XKILL_GIVEMSG, XKILL_NOCONDUCT, XKILL_NOCORPSE, XKILL_NOMSG,
+    candrown_vs_liquid, nonflyer_vs_liquid,
 } from "./hack.h.js";
 import {
     Maybe_Half_Phys, NODIAG, makeknown, max, mdistu, min, pline1, plur, rn1,
@@ -5637,13 +5731,15 @@ import {
     MFAST, MON_DETACH, MON_ENDGAME_FREE, MON_ENDGAME_MIGR, MON_LIMBO, MON_MIGRATING, MON_OBLITERATE,
     MON_OFFMAP, MSLOW, M_AP_FURNITURE, M_AP_MONSTER, M_AP_NOTHING, M_AP_OBJECT, NO_WEAPON_WANTED,
     STRAT_WAITFORU, STRAT_WAITMASK, struct_monst,
+    TERRAIN_FALLOUT_MASK,
 } from "./monst.h.js";
 import {
     DEADMONSTER, MON_WEP, M_AP_TYPE, engulfing_u, is_lightblocker_mappear, is_vampshifter, ismnum,
+    PARKEDMONSTER,
     mon_offmap, monmax_difficulty_lev, montoostrong, resists_fire, resists_poison, resists_ston,
 } from "./monst.h.macros.js";
 import {
-    HIGH_PM, LEAVESTATUE, LOW_PM, NON_PM, NUMMONS, PM_ABBOT, PM_ACOLYTE, PM_APPRENTICE,
+    HIGH_PM, LEAVESTATUE, LOW_PM, NON_PM, PM_ABBOT, PM_ACOLYTE, PM_APPRENTICE,
     PM_ARCHEOLOGIST, PM_ARCHON, PM_ASMODEUS, PM_ATTENDANT, PM_BABY_PURPLE_WORM, PM_BALROG,
     PM_BARBARIAN, PM_BLACK_DRAGON, PM_BLACK_PUDDING, PM_BLACK_UNICORN, PM_BLUE_DRAGON,
     PM_BROWN_PUDDING, PM_CAVE_DWELLER, PM_CHAMELEON, PM_CHIEFTAIN, PM_CLAY_GOLEM, PM_CLERIC,
@@ -5720,6 +5816,7 @@ import {
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import { ext_fixed, ext_monster_killed, ext_monster_lifesave } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, elt, ptr_diff, ptr_to, ref_of, ref_to, struct_assign, view_of,
@@ -5736,6 +5833,7 @@ import { isok } from "./cmd.js";
 import { is_lava, is_pool, is_pool_or_lava, is_waterwall } from "./dbridge.js";
 import {
     c_obj_colors, cg, disp, flags, ga, gb, gd, gi, gl, gm, gn, gs, gt, gu, gv, gy, gz, iflags,
+    gp,
     program_state, svc, svk, svl, svm, svq, u,
 } from "./decl.js";
 import { bury_an_obj } from "./dig.js";

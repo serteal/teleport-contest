@@ -1,4 +1,4 @@
-/* NetHack 5.0	role.c	$NHDT-Date: 1737607158 2025/01/22 20:39:18 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.107 $ */
+/* $NHDT-Header: NetHack 5.0 role.c 2026/06/20_22:26:43 NetHack-5.0:1.113 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985-1999. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -2130,6 +2130,8 @@ export function genl_player_setup(screenheight) { /* int */
         do {
             pick4u = yn_function(prompt, 0, ord('\0'), FALSE);
             pick4u = lowc(pick4u);
+            if (pick4u == ord('?') && ext_selector())
+                continue; /* the Game extensions selector (API.md, Module identity and loading), js/ext/host.js: 1 when it opened, 0 with no module configured */
             if (pick4u == ord('\x1b') || pick4u == ord('q')) /* handle [q] */
                 break setup_done;;
             if (pick4u == ord(' ') || pick4u == ord('\n') || pick4u == ord('\r'))
@@ -2927,6 +2929,7 @@ import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { and64u, or64u } from "../rt/int64.js";
 import { EXIT_SUCCESS, assert, free, sprintf, strcat, strchr, strcpy, strlen } from "../rt/libc.js";
 import { init_string, stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
+import { ext_selector } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, ptr_add, ptr_to, struct_assign } from "../rt/struct.js";
 import { yn_function } from "./cmd.js";

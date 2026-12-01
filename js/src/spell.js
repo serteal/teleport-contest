@@ -1,4 +1,4 @@
-/* NetHack 5.0	spell.c	$NHDT-Date: 1769498874 2026/01/26 23:27:54 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.185 $ */
+/* $NHDT-Header: NetHack 5.0 spell.c 2026/06/20_22:26:43 NetHack-5.0:1.191 $ */
 /*      Copyright (c) M. Stephenson 1988                          */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -315,6 +315,15 @@ function learn() { /* int */
     let splname = stack_array(char, BUFSZ);
     let costly = TRUE, faded_to_blank = FALSE;
     let book = svc.context.spbook.book;
+
+    /* the book can be destroyed mid-study without interrupting the hero
+       (burned by a fire explosion, for one); book_disappears() has
+       cleared the pointer, so just stop */
+    if (!book) {
+        svc.context.spbook.delay = 0;
+        svc.context.spbook.o_id = 0;
+        return 0;
+    }
 
     /* JDS: lenses give 50% faster reading; 33% smaller read time */
     if (svc.context.spbook.delay && ublindf
@@ -963,7 +972,7 @@ function cast_chain_lightning() { /* void */
             /* damage any monster that was hit */
             let mon = m_at(zap.x, zap.y);
 
-            if (mon) {
+            if (mon && ext_attack_monster(mon, _("magic:lightning"), FALSE)) { /* extension hook attack_monster (API.md §3), js/ext/host.js; 0: a module monster evades */
                 let unused = stack_var(ptr_to(struct_obj), null); /* AD_ELEC can't destroy armor */
                 let dmg;
 
@@ -2390,6 +2399,7 @@ import { free, sprintf, strchr, strcpy } from "../rt/libc.js";
 import {
     init_list, init_string, stack_array, stack_struct, stack_var, static_array, static_struct,
 } from "../rt/locals.js";
+import { ext_attack_monster } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, ptr_add, ptr_to, ref_of, ref_to, struct, struct_assign, struct_copy,

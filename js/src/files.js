@@ -1,4 +1,4 @@
-/* NetHack 5.0	files.c	$NHDT-Date: 1740532826 2025/02/25 17:20:26 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.417 $ */
+/* $NHDT-Header: NetHack 5.0 files.c 2026/11/03_16:37:53 NetHack-5.0:1.459 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Derek S. Ray, 2015. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -6,8 +6,6 @@
 /* #ifdef SFCTOOL: not in this build */
 
 export const O_BINARY = 0;
-
-  /* #ifdef AMIGA: not in this build */
 
   /* #if defined(WIN32) || defined(MSDOS): not in this build */
 
@@ -508,7 +506,7 @@ export function create_bonesfile(lev, bonesid, errbuf) { /* NHFILE * */
         if (nhfp.structlevel) {
 /* #if defined(MICRO): not in this build */
 
-/* implies UNIX or MACOS9 (MACOS9 is for OS9 or earlier) */
+/* implies UNIX or MAC68K (MAC68K is for OS9 or earlier) */
 
             nhfp.fd = creat(file, FCMASK);
 
@@ -605,7 +603,7 @@ export function set_savefile_name(regularize_it) { /* void */
     regoffset = 5;
     indicator_spot = 2;
 
-    /* #if defined(MICRO) && !defined(WIN32) && !defined(MSDOS): not in this build */
+    /* #if defined(MAC68K): not in this build */
 
     if (regularize_it)
          regularize(gs.SAVEF + regoffset);
@@ -638,6 +636,11 @@ export function set_savefile_name(regularize_it) { /* void */
         else
             overflow = 5;
     }
+
+    if (overflow)
+        impossible(_("set_savefile_name() couldn't complete" +
+                   " without overflow %d"),
+                   overflow);
 }
 
 export function save_savefile_name(nhfp) { /* void */
@@ -646,6 +649,8 @@ export function save_savefile_name(nhfp) { /* void */
 
 /* change pre-existing savefile name to indicate an error savefile */
 export function set_error_savefile() { /* void */
+    /* #ifdef MAC68K: not in this build */
+
     strcat(gs.SAVEF, _(".e"));
 }
 
@@ -671,7 +676,7 @@ export function create_savefile() { /* NHFILE * */
             nhfp.fd = -1;
             nhfp.fpdef = null;
 
-/* UNIX || MACOS9 implied (MACOS9 is OS9 or earlier only) */
+/* UNIX || MAC68K implied (MAC68K is OS9 or earlier only) */
 
             nhfp.fd = creat(fq_save, FCMASK);
         }
@@ -732,7 +737,7 @@ export function restore_saved_game() { /* NHFILE * */
 
     nh_uncompress(fq_save);
     if ((nhfp = open_savefile()) != null) {
-        if ((sfstatus = validate(nhfp, fq_save, FALSE)) != SF_UPTODATE) {
+        if ((sfstatus = validate(nhfp, fq_save, FALSE, 0)) != SF_UPTODATE) {
             close_nhfile(nhfp);
             nhfp = problematic_savefile(sfstatus, fq_save);
         }
@@ -801,7 +806,7 @@ export function check_panic_save() { /* int */
 
 export function plname_from_file(
     filename,
-    without_wait_synch_per_file) { /* char * */
+    without_wait_synch_per_file, additional_utd_flags) { /* char * */
     let nhfp;
     let ln;
     let result = 0;
@@ -821,12 +826,19 @@ export function plname_from_file(
     nh_uncompress(gs.SAVEF);
     if ((nhfp = open_savefile()) != null) {
         if ((sfstatus = validate(nhfp, filename,
-                                without_wait_synch_per_file)) == SF_UPTODATE) {
+                                without_wait_synch_per_file,
+                                additional_utd_flags)) == SF_UPTODATE) {
+            let plnres = 0;
+
             /* room for "name+role+race+gend+algn X" where the space before
                X is actually NUL and X is playmode: one of '-', 'X', or 'D' */
             ln = PL_NSIZ_PLUS;
             result = memset(addr_of(alloc(ln)), ord('\0'), ln);
-            get_plname_from_file(nhfp, result, FALSE);
+            plnres = get_plname_from_file(nhfp, result, ln, FALSE);
+            if (plnres < 0) {
+                if (result)
+                    free(result), result = 0;
+            }
         }
         close_nhfile(nhfp);
     }
@@ -876,7 +888,7 @@ export function get_saved_games() { /* char ** */
 
                         sprintf(filename, _("save/%d%s"), uid[0], name);
                         r = plname_from_file(filename,
-                                             ALLOW_WAITSYNCH_PERFILE);
+                                             ALLOW_WAITSYNCH_PERFILE, 0);
                         if (r)
                             result[j++] = r;
                     }
@@ -982,7 +994,7 @@ function problematic_savefile(sfstatus, savefilenm) { /* NHFILE * */
 
 /* ----------  BEGIN EXTERNAL CONVERSION HANDLING ----------- */
 
-const cvtinit = static_var("cvtinit", schar, FALSE);
+/* static boolean cvtinit = FALSE; */
 
 const unconverted_filename = static_var("unconverted_filename", ptr_to(char), 0); const converted_filename = static_var("converted_filename", ptr_to(char), 0);
 
@@ -1069,7 +1081,7 @@ export function free_convert_filenames() { /* void */
         free((converted_filename[0])), converted_filename[0] = 0;
     if (unconverted_filename[0])
         free((unconverted_filename[0])), unconverted_filename[0] = 0;
-    cvtinit[0] = FALSE;
+/*    cvtinit = FALSE; */
 }
 
 /* return TRUE if s contains a directory, not just a filespec */

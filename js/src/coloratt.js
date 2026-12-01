@@ -1,4 +1,4 @@
-/* NetHack 5.0	coloratt.c	$NHDT-Date: 1737286550 2025/01/19 03:35:50 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.14 $ */
+/* $NHDT-Header: NetHack 5.0 coloratt.c 2026/06/20_22:26:43 NetHack-5.0:1.22 $ */
 /* Copyright (c) Pasi Kallinen, 2024 */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -845,7 +845,8 @@ export function set_map_customcolor(gmap, nhcolor) { /* int */
     index: int,
     value: uint32,
 }); const color_256_definitions = static_array("color_256_definitions", struct___anon1, null, [
-    /* color values are from unnethack */
+    /* from unnethack - these are the colors used by xterm
+       when $TERM is set to xterm-256color */
     {  index: 16, value: 0x000000 }, {  index: 17, value: 0x00005f }, {  index: 18, value: 0x000087 },
     {  index: 19, value: 0x0000af }, {  index: 20, value: 0x0000d7 }, {  index: 21, value: 0x0000ff },
     {  index: 22, value: 0x005f00 }, {  index: 23, value: 0x005f5f }, {  index: 24, value: 0x005f87 },

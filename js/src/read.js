@@ -1,4 +1,4 @@
-/* NetHack 5.0	read.c	$NHDT-Date: 1762577372 2025/11/07 20:49:32 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.323 $ */
+/* $NHDT-Header: NetHack 5.0 read.c 2026/07/04_18:17:43 NetHack-5.0:1.337 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -122,6 +122,7 @@ export function tshirt_text(tshirt, buf) { /* char * */
            from book series _A_Song_of_Ice_and_Fire_ by George R.R. Martin,
            TV show "Game of Thrones" (probably an actual T-shirt too...) */
         _("/Valar morghulis/ -- /Valar dohaeris/"),
+        _("Asidonhopo once said: the namesake of my enemy is my enemy"),
     ]);
 
     strcpy(buf, shirt_msgs[tshirt.o_id % SIZE(shirt_msgs)]);
@@ -488,7 +489,7 @@ export function doread() { /* int */
     } else if (Blind() && otyp != SPE_BOOK_OF_THE_DEAD) {
         let what = 0;
 
-        if (otyp == SPE_NOVEL)
+        if (otyp == SPE_NOVEL || ext_otyp_like(otyp) == SPE_NOVEL)
             /* unseen novels are already distinguishable from unseen
                spellbooks so this isn't revealing any extra information */
             what = _("words");
@@ -532,6 +533,10 @@ export function doread() { /* int */
                              : something());
 
     if (scroll.oclass == SPBOOK_CLASS) {
+        let used = ext_object_used(scroll, _("read")); /* extension hook object_used read (API.md §3), js/ext/host.js; -1 but for a module book, then ECMD_TIME (a strange feeling when no listener used it) */
+
+        if (used >= 0)
+            return used;
         return study_book(scroll) ? ECMD_TIME : ECMD_OK;
     }
     scroll.in_use = TRUE; /* scroll, not spellbook, now being read */
@@ -948,6 +953,9 @@ function maybe_tame(mtmp, sobj) { /* int */
     let was_tame = mtmp.mtame;
     let was_peaceful = mtmp.mpeaceful;
 
+    if (sobj.otyp == SPE_CHARM_MONSTER /* extension hook attack_monster (API.md §3), js/ext/host.js; 0: a module monster evades */
+        && !ext_attack_monster(mtmp, _("magic:charm"), FALSE))
+        return 0;
     if (sobj.cursed) {
         setmangry(mtmp, FALSE);
         if (was_peaceful && !mtmp.mpeaceful)
@@ -1351,7 +1359,9 @@ function seffect_scare_monster(sobjp) { /* void */
     for (mtmp = fmon(); mtmp; mtmp = mtmp.nmon) {
         if (DEADMONSTER(mtmp))
             continue;
-        if (cansee(mtmp.mx, mtmp.my)) {
+        if (cansee(mtmp.mx, mtmp.my)
+            && (otyp != SPE_CAUSE_FEAR /* extension hook attack_monster (API.md §3), js/ext/host.js; 0: a module monster evades */
+                || ext_attack_monster(mtmp, _("magic:fear"), FALSE))) {
             if (confused || scursed) {
                 mtmp.mflee = mtmp.mfrozen = mtmp.msleeping = 0;
                 mtmp.mcanmove = 1;
@@ -3334,6 +3344,7 @@ import {
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import { ext_attack_monster, ext_object_used } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, array_of, ptr_to, ref_of, struct, view_of } from "../rt/struct.js";
 import { alloc } from "./alloc.js";
@@ -3383,6 +3394,7 @@ import { can_chant, monstseesu, monstunseesu, name_to_mon, name_to_monclass } fr
 import { closed_door, monflee } from "./monmove.js";
 import { mons } from "./monst.js";
 import { objects } from "./objects.js";
+import { ext_otyp_like } from "./objects.js";
 import {
     Tobjnam, Yname2, Yobjnam2, actualoname, an, doname, erosion_matters, makeplural, otense,
     simpleonames, singular, suit_simple_name, vtense, xname,

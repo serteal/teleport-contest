@@ -1,4 +1,4 @@
-/* NetHack 5.0	selvar.c	$NHDT-Date: 1769840272 2026/01/30 22:17:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.4 $ */
+/* $NHDT-Header: NetHack 5.0 selvar.c 2026/06/20_22:26:43 NetHack-5.0:1.8 $ */
 /* Copyright (c) 2024 by Pasi Kallinen */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -47,11 +47,20 @@ export function selection_clear(sel, val) { /* void */
     sel.bounds_dirty = FALSE;
 }
 
+/* copy the map of selection sel; a point with value -1 is stored as
+   a 0 byte, so dupstr() can stop short */
+export function selection_dupmap(sel) { /* char * */
+    let map = addr_of(alloc((COLNO * ROWNO) + 1));
+
+    memcpy(map, sel.map, (COLNO * ROWNO) + 1);
+    return map;
+}
+
 export function selection_clone(sel) { /* struct selectionvar * */
     let tmps = view_of(struct_selectionvar, addr_of(alloc(sizeof(struct_selectionvar))));
 
     struct_assign(tmps, sel);
-    tmps.map = dupstr(sel.map);
+    tmps.map = selection_dupmap(sel);
 
     return tmps;
 }
@@ -166,7 +175,7 @@ export function selection_setpoint(
     if (x < 0 || y < 0 || x >= sel.wid || y >= sel.hei)
         return;
 
-    if (c && !sel.bounds_dirty) {
+    if (c) {
         if (sel.bounds.lx > x)
             sel.bounds.lx = x;
         if (sel.bounds.ly > y)
@@ -176,9 +185,9 @@ export function selection_setpoint(
         if (sel.bounds.hy < y)
             sel.bounds.hy = y;
 
-    /* only set bounds_dirty if changing a point from 1 to 0; if changing
-       a point from 0 to 0, nothing has really changed with the bounds */
-    } else if (chars[sel.map + (sel.wid * y + x)] != 0) {
+    /* only set bounds_dirty if clearing a point that was set; the bounds
+       are widened even when dirty, so they always contain every point */
+    } else if (selection_getpoint(x, y, sel)) {
         sel.bounds_dirty = TRUE;
     }
 
@@ -766,10 +775,11 @@ import {
 import { char, long, ord, short, sizeof, sizeof_string, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { abs, free, memset, sprintf } from "../rt/libc.js";
+import { memcpy } from "../rt/libc.js";
 import { init_string, stack_array, stack_struct, static_array, static_var } from "../rt/locals.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, fnptr_t, ptr_diff, struct_assign, view_of } from "../rt/struct.js";
-import { alloc, dupstr } from "./alloc.js";
+import { alloc } from "./alloc.js";
 import { isok } from "./cmd.js";
 import { cg, gc, svr } from "./decl.js";
 import { newsym_force } from "./display.js";

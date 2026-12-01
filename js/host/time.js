@@ -9,7 +9,11 @@
 //   localtime(t)  -> broken-down New York civil time of t (seconds)
 //   mktime(f)     -> seconds of the civil time f read as EDT
 //   tz            -> tzset() values (timezone, daylight, std, dst names)
-//   clocksFor(datetime) -> the wall and monotonic clocks of a session
+//   clocksFor(datetime, tzOffset) -> the wall and monotonic clocks of a session
+//
+// A Phase II session gives its zone as tzOffset, the minutes to add to local time to
+// obtain UTC: its datetime is then that local time (src/calendar.c reads and renders
+// local time in the same fixed offset).
 //
 // The rules are the ones of tzdata's America/New_York since 1967:
 //   2007-      second Sunday of March .. first Sunday of November
@@ -135,8 +139,8 @@ function civilSeconds(f) {
   return (daysFromCivil(year, mon + 1, 1) + f.mday - 1) * DAY + f.hour * 3600 + f.min * 60 + f.sec;
 }
 
-/** The pinned datetime "YYYYMMDDHHMMSS" read as EDT, as a time_t, or 0 if malformed. */
-export function sessionEpoch(datetime) {
+/** The pinned datetime "YYYYMMDDHHMMSS" read as EDT (or tzOffset minutes behind UTC), as a time_t, or 0 if malformed. */
+export function sessionEpoch(datetime, tzOffset) {
   const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(datetime || ""));
   if (!m) return 0;
   const [year, month, day, hour, minute, second] = m.slice(1).map(Number);
@@ -144,7 +148,7 @@ export function sessionEpoch(datetime) {
   if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60) return 0;
   if ((month === 4 || month === 6 || month === 9 || month === 11) && day > 30) return 0;
   if (month === 2 && day > (leap ? 29 : 28)) return 0;
-  return epochOf(year, month, day, hour, minute, second, EDT_OFFSET);
+  return epochOf(year, month, day, hour, minute, second, tzOffset === undefined ? EDT_OFFSET : -60 * tzOffset);
 }
 
 // ---- clocks ---------------------------------------------------------------------------
@@ -155,8 +159,8 @@ export function sessionEpoch(datetime) {
  * reproducible (Lua's string-hash seed and table-sort pivots read them);
  * without one the wall clock is the real one.
  */
-export function clocksFor(datetime) {
-  const pinned = sessionEpoch(datetime);
+export function clocksFor(datetime, tzOffset) {
+  const pinned = sessionEpoch(datetime, tzOffset);
   if (pinned) {
     const ms = pinned * 1000;
     return { now: () => ms, monotonic: () => 0 };

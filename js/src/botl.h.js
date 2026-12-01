@@ -1,4 +1,4 @@
-/* NetHack 5.0  botl.h  $NHDT-Date: 1694893330 2023/09/16 19:42:10 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.37 $ */
+/* $NHDT-Header: NetHack 5.0 botl.h 2026/06/20_16:31:17 NetHack-5.0:1.48 $ */
 /* Copyright (c) Michael Allison, 2003                            */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -158,13 +158,13 @@ export const BL_TH_TEXTMATCH = 104;
 export const BL_TH_ALWAYS_HILITE = 105;
 export const BL_TH_CRITICALHP = 106;
 
-export const HL_ATTCLR_BOLD = CLR_MAX + 2;
-export const HL_ATTCLR_DIM = CLR_MAX + 3;
-export const HL_ATTCLR_ITALIC = CLR_MAX + 4;
-export const HL_ATTCLR_ULINE = CLR_MAX + 5;
-export const HL_ATTCLR_BLINK = CLR_MAX + 6;
-export const HL_ATTCLR_INVERSE = CLR_MAX + 7;
-export const BL_ATTCLR_MAX = CLR_MAX + 8;
+export const HL_ATTCLR_BOLD = (CLR_MAX + 2);
+export const HL_ATTCLR_DIM = (CLR_MAX + 3);
+export const HL_ATTCLR_ITALIC = (CLR_MAX + 4);
+export const HL_ATTCLR_ULINE = (CLR_MAX + 5);
+export const HL_ATTCLR_BLINK = (CLR_MAX + 6);
+export const HL_ATTCLR_INVERSE = (CLR_MAX + 7);
+export const BL_ATTCLR_MAX = (CLR_MAX + 8);
 
     export const HL_UNDEF = 0x00;
     export const HL_NONE = 0x01;

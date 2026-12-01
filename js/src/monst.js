@@ -1,4 +1,4 @@
-/* NetHack 5.0	monst.c	$NHDT-Date: 1705092160 2024/01/12 20:42:40 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.100 $ */
+/* $NHDT-Header: NetHack 5.0 monst.c 2026/06/20_22:26:43 NetHack-5.0:1.108 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2006. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -28,10 +28,17 @@ const mons_init = static_array("mons_init", struct_permonst, NUMMONS + 1, [
 
  /* in hack.h but we're using config.h */
 
-export const mons = static_array("mons", struct_permonst, SIZE(mons_init));
+export const mons = static_array("mons", struct_permonst, SIZE(mons_init) + EXT_MAX_MONSTERS);
+export const ext_like_pm = static_array("ext_like_pm", short, EXT_MAX_MONSTERS); /* each one's `like` type */
+global_scalar("ext_num_monsters", int); /* how many there are */
+
+/* the type a monster type is like (drawn as: display.h glyph_pm) */
+export function ext_pm_like(mnum) { /* int */
+    return mnum >= NUMMONS ? ext_like_pm[mnum - NUMMONS] : mnum;
+}
 
 export function monst_globals_init() { /* void */
-    memcpy(addr_of(mons[0]), addr_of(mons_init[0]), sizeof(array_of(struct_permonst, SIZE(mons_init))));
+    memcpy(addr_of(mons[0]), addr_of(mons_init[0]), sizeof(array_of(struct_permonst, SIZE(mons_init) + EXT_MAX_MONSTERS)));
     return;
 }
 
@@ -57,6 +64,7 @@ import {
     S_QUANTMECH, S_RODENT, S_RUSTMONST, S_SNAKE, S_SPIDER, S_TRAPPER, S_TROLL, S_UMBER, S_UNICORN,
     S_VAMPIRE, S_VORTEX, S_WORM, S_WORM_TAIL, S_WRAITH, S_XAN, S_XORN, S_YETI, S_ZOMBIE, S_ZRUTY,
 } from "./defsym.h.js";
+import { EXT_MAX_MONSTERS } from "./global.h.js";
 import {
     AD_ACID, AD_BLND, AD_CLRC, AD_COLD, AD_CONF, AD_CORR, AD_CURS, AD_DCAY, AD_DETH, AD_DGST,
     AD_DISE, AD_DISN, AD_DRCO, AD_DRDX, AD_DREN, AD_DRIN, AD_DRLI, AD_DRST, AD_ELEC, AD_ENCH,
@@ -157,6 +165,8 @@ import {
 } from "./weight.h.js";
 import { SIZE } from "../rt/cmacros.js";
 import { sizeof } from "../rt/ctypes.js";
+import { int, short } from "../rt/ctypes.js";
+import { global_scalar } from "../rt/globals.js";
 import { or64u } from "../rt/int64.js";
 import { memcpy } from "../rt/libc.js";
 import { static_array } from "../rt/locals.js";

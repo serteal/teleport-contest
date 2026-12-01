@@ -1,4 +1,4 @@
-/* NetHack 5.0	bones.c	$NHDT-Date: 1701500709 2023/12/02 07:05:09 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.129 $ */
+/* $NHDT-Header: NetHack 5.0 bones.c 2026/06/20_22:26:43 NetHack-5.0:1.161 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985,1993. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -41,6 +41,10 @@ function resetobjs(ochain, restore) { /* void */
         if (otmp.cobj)
             resetobjs(otmp.cobj, restore);
         if (otmp.in_use) {
+            /* a bag of holding that was blowing up when the hero died
+               takes what it still holds with it */
+            if (Has_contents(otmp))
+                delete_contents(otmp);
             obj_extract_self(otmp);
             dealloc_obj(otmp);
             continue;
@@ -338,6 +342,8 @@ export function can_make_bones() { /* boolean */
         return FALSE;
     if (no_bones_level(u.uz))
         return FALSE; /* no bones for specific levels */
+    if (ext_level_has_types()) /* no bones (API.md §2, Types made like a native one), js/ext/host.js: 1 when the level or the pack holds a module type */
+        return FALSE;
     if (u.uswallow) {
         return FALSE; /* no bones when swallowed */
     }
@@ -626,7 +632,7 @@ export function getbones() { /* int */
     }
 
     program_state.reading_bonesfile = 1;
-    if (validate(nhfp, gb.bones, FALSE) != SF_UPTODATE) {
+    if (validate(nhfp, gb.bones, FALSE, 0) != SF_UPTODATE) {
         if (!wizard())
             pline(_("Discarding unusable bones; no need to panic..."));
         ok = FALSE;
@@ -823,6 +829,7 @@ import {
 } from "./monsters.h.js";
 import { LOST_NONE, OBJ_CONTAINED, OBJ_FLOOR } from "./obj.h.js";
 import { ONAME, has_omonst, has_oname, is_mines_prize, is_soko_prize } from "./obj.h.macros.js";
+import { Has_contents } from "./obj.h.macros.js";
 import {
     AMULET_OF_YENDOR, BELL, BELL_OF_OPENING, BOOMERANG, BOW, CANDELABRUM_OF_INVOCATION, CORPSE, EGG,
     ELVEN_BOW, FAKE_AMULET_OF_YENDOR, MUMMY_WRAPPING, ORCISH_BOW, SCR_MAIL, SLIME_MOLD,
@@ -841,6 +848,7 @@ import { char, int, ord, sizeof, uchar, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { free, memset, sprintf, strcat, strcmp, strcpy, strlen, strncmp } from "../rt/libc.js";
 import { init_list, stack_array, stack_struct, stack_var } from "../rt/locals.js";
+import { ext_level_has_types } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, elt, ptr_to, sizeof_member, struct_assign, view_of,
@@ -887,6 +895,7 @@ import { rn2 } from "./rnd.js";
 import { aligns, genders, races, roles } from "./role.js";
 import { savefruitchn, savelev } from "./save.js";
 import { fix_shop_damage, inside_shop, tended_shop } from "./shk.js";
+import { delete_contents } from "./shk.js";
 import { dismount_steed } from "./steed.js";
 import { enexto, rloc_to } from "./teleport.js";
 import { end_burn } from "./timeout.js";

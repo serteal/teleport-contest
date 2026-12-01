@@ -1,4 +1,4 @@
-/* NetHack 5.0	botl.c	$NHDT-Date: 1769839231 2026/01/30 22:00:31 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.277 $ */
+/* $NHDT-Header: NetHack 5.0 botl.c 2026/06/20_16:30:42 NetHack-5.0:1.289 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2006. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -591,7 +591,7 @@ const initblstats = static_array("initblstats", struct_istat_s, MAXBLSTATS, [
     { fldname: _("gold"), fldfmt: _(" %s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_LONG, valwidth: 40, idxmax: -1, fld: BL_GOLD },
     { fldname: _("power"), fldfmt: _(" Pw:%s"), chg: FALSE, percent_matters: TRUE, anytype: ANY_INT, valwidth: 10, idxmax: BL_ENEMAX, fld: BL_ENE },
     { fldname: _("power-max"), fldfmt: _("(%s)"), chg: FALSE, percent_matters: FALSE, anytype: ANY_INT, valwidth: 10, idxmax: -1, fld: BL_ENEMAX },
-    { fldname: _("experience-level"), fldfmt: _(" Xp:%s"), chg: FALSE, percent_matters: TRUE, anytype: ANY_INT, valwidth: 10, idxmax: BL_EXP, fld: BL_XP },
+    { fldname: _("experience-level"), fldfmt: _(" Xp:%s"), chg: FALSE, percent_matters: TRUE, anytype: ANY_INT, valwidth: 10, idxmax: BL_XP, fld: BL_XP },
     { fldname: _("armor-class"), fldfmt: _(" AC:%s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_INT, valwidth: 10, idxmax: -1, fld: BL_AC },
     { fldname: _("HD"), fldfmt: _(" HD:%s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_INT, valwidth: 10, idxmax: -1, fld: BL_HD },
     { fldname: _("time"), fldfmt: _(" T:%s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_LONG, valwidth: 30, idxmax: -1, fld: BL_TIME },
@@ -602,11 +602,6 @@ const initblstats = static_array("initblstats", struct_istat_s, MAXBLSTATS, [
     { fldname: _("dungeon-level"), fldfmt: _("%s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_STR, valwidth: MAXVALWIDTH, idxmax: -1, fld: BL_LEVELDESC },
     { fldname: _("experience"), fldfmt: _("/%s"), chg: FALSE, percent_matters: TRUE, anytype: ANY_LONG, valwidth: 30, idxmax: BL_EXP, fld: BL_EXP },
     { fldname: _("condition"), fldfmt: _("%s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_MASK32, idxmax: -1, fld: BL_CONDITION },
-    /* optional; once set it doesn't change unless 'showvers' option is
-       toggled or player modifies the 'versinfo' option;
-       available mostly for screenshots or someone looking over shoulder;
-       blstat[][BL_VERS] is actually an int copy of flags.versinfo (0...7) */
-    { fldname: _("version"), fldfmt: _(" %s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_STR, valwidth: MAXVALWIDTH, idxmax: -1, fld: BL_VERS },
     /* weapon and armor are constructed strings with no particular numeric
        equivalent */
     { fldname: _("weapon"), fldfmt: _(" %s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_STR, valwidth: 20, idxmax: -1, fld: BL_WEAPON },
@@ -615,6 +610,11 @@ const initblstats = static_array("initblstats", struct_istat_s, MAXBLSTATS, [
        isn't useful; using type 'string' allows highlighting based on text
        matching which is potentially useful */
     { fldname: _("terrain"), fldfmt: _(" %s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_STR, valwidth: 20, idxmax: -1, fld: BL_TERRAIN },
+    /* optional; once set it doesn't change unless 'showvers' option is
+       toggled or player modifies the 'versinfo' option;
+       available mostly for screenshots or someone looking over shoulder;
+       blstat[][BL_VERS] is actually an int copy of flags.versinfo (0...7) */
+    { fldname: _("version"), fldfmt: _(" %s"), chg: FALSE, percent_matters: FALSE, anytype: ANY_STR, valwidth: MAXVALWIDTH, idxmax: -1, fld: BL_VERS },
 ]);
 
 const condition_aliases = static_array("condition_aliases", struct_condmap, null, [
@@ -4278,9 +4278,13 @@ export function status_hilite_menu() { /* boolean */
 
         struct_assign(any, cg.zeroany);
         any.a_int = fld + 1;
-        sprintf(buf, _("%-18s"), initblstats[i].fldname);
+        if (iflags.menu_tab_sep) {
+            sprintf(buf, _("%s\t"), initblstats[i].fldname);
+        } else {
+            sprintf(buf, _("%-18s "), initblstats[i].fldname);
+        }
         if (count)
-            sprintf(eos(buf), _(" (%d defined)"), count);
+            sprintf(eos(buf), _("(%d defined)"), count);
         add_menu(tmpwin, nul_glyphinfo, any, 0, 0, ATR_NONE,
                  clr, buf, MENU_ITEMFLAGS_NONE);
     }

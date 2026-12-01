@@ -1,4 +1,4 @@
-/* NetHack 5.0	timeout.c	$NHDT-Date: 1776080125 2026/04/13 03:35:25 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.207 $ */
+/* $NHDT-Header: NetHack 5.0 timeout.c 2026/06/20_22:26:43 NetHack-5.0:1.214 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2018. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -447,13 +447,11 @@ function slimed_to_death(kptr) { /* void */
      * Despite lack of Unchanging, neither done() nor savelife() calls
      * rehumanize() if hero dies while polymorphed.
      * polymon() undoes the slime countdown's mimick-green-slime hack
-     * but does not perform polyself()'s light source bookkeeping.
+     * and updates the hero's light source to match the new form.
      * No longer need to manually increment uconduct.polyselfs to reflect
      * [formerly implicit] change of form; polymon() takes care of that.
      * Temporarily ungenocide if necessary.
      */
-    if (emits_light(gy.youmonst.data))
-        del_light_source(LS_MONSTER, monst_to_any(gy.youmonst));
     save_mvflags = svm.mvitals[PM_GREEN_SLIME].mvflags;
     svm.mvitals[PM_GREEN_SLIME].mvflags = save_mvflags & ~G_GENOD;
     /* become a green slime; also resets youmonst.m_ap_type+.mappearance */
@@ -2625,7 +2623,7 @@ import {
 } from "./hack.h.macros.js";
 import { AD_ELEC } from "./monattk.h.js";
 import {
-    emits_light, is_silent, is_were, nolimbs, touch_petrifies, type_is_pname,
+    is_silent, is_were, nolimbs, touch_petrifies, type_is_pname,
 } from "./mondata.h.macros.js";
 import { G_EXTINCT, G_GENOD, G_UNIQ, MV_KNOWS_EGG, NEUTRAL } from "./monflag.h.js";
 import { M_AP_MONSTER } from "./monst.h.js";
@@ -2660,7 +2658,7 @@ import {
     RANGE_GLOBAL, RANGE_LEVEL, TIMER_GLOBAL, TIMER_LEVEL, TIMER_MONSTER, TIMER_NONE, TIMER_OBJECT,
     struct_fe,
 } from "./timeout.h.js";
-import { LS_MONSTER, LS_OBJECT } from "./vision.h.js";
+import { LS_OBJECT } from "./vision.h.js";
 import { cansee } from "./vision.h.macros.js";
 import { WT_NOISY_INV } from "./weight.h.js";
 import {
@@ -2707,7 +2705,7 @@ import { hurtle } from "./dothrow.js";
 import { surface } from "./dungeon.js";
 import { Popeye, eating_dangerous_corpse, morehungry, vomit } from "./eat.js";
 import { dealloc_killer, done, find_delayed_killer, panic } from "./end.js";
-import { inv_weight, monst_to_any, nomul, obj_to_any, spoteffects } from "./hack.js";
+import { inv_weight, nomul, obj_to_any, spoteffects } from "./hack.js";
 import { eos, highc, ing_suffix, s_suffix, strstri, strsubst, upstart } from "./hacklib.js";
 import { carrying, sobj_at, update_inventory, useup, useupall } from "./invent.js";
 import {

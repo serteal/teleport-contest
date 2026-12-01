@@ -1,4 +1,4 @@
-/* NetHack 5.0	makemon.c	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.271 $ */
+/* $NHDT-Header: NetHack 5.0 makemon.c 2026/06/26_16:30:36 NetHack-5.0:1.282 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -1679,7 +1679,7 @@ function cmp_init_mongen_order(p1, p2) { /* int QSORTCALLBACK */
     return difficulty1 - difficulty2;
 }
 
-/* #if (NH_DEVEL_STATUS != NH_STATUS_RELEASED): not in this build */
+/* #if (NH_DEVEL_STATUS != NH_STATUS_RELEASED) && !defined(NHJS_PORT): not in this build */
 
 /* initialize monster order for mkclass */
 function init_mongen_order() { /* void */

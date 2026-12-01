@@ -1,4 +1,4 @@
-/* NetHack 5.0	dokick.c	$NHDT-Date: 1712453347 2024/04/07 01:29:07 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.223 $ */
+/* $NHDT-Header: NetHack 5.0 dokick.c 2026/06/20_22:26:43 NetHack-5.0:1.239 $ */
 /* Copyright (c) Izchak Miller, Mike Stephenson, Steve Linhart, 1989. */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -1087,7 +1087,9 @@ function kick_nondoor(x, y, avrg_attrib) { /* int */
 
         /* nothing, fruit or trouble? 75:23.5:1.5% */
         if (rn2(3)) {
-            if (!rn2(6) && !(svm.mvitals[PM_KILLER_BEE].mvflags & G_GONE))
+            if (!rn2(6)
+                && !(svm.mvitals[PM_KILLER_BEE].mvflags & G_GONE)
+                && !(gm.maploc.flags & TREE_SWARM))
                 You_hear(_("a low buzzing.")); /* a warning */
             kick_ouch(x, y, _(""));
             return ECMD_TIME;
@@ -1339,6 +1341,9 @@ export function dokick() { /* int */
         return ECMD_TIME;
     }
     gm.maploc = levl()[x][y];
+    if (!ext_hero_kick(u.ux, u.uy, x, y)) /* extension hook hero_kick (API.md §3), js/ext/host.js; 0: a listener took the kick (one turn), 1 kicks */
+        return ECMD_TIME;
+    ext_door_site(x, y, _("kick")); /* door_message site (API.md §3), js/ext/host.js; no answer */
 
     /*
      * The next five tests should stay in their present order:
@@ -1511,6 +1516,9 @@ export function impact_drop(
         /* number of objects in the pile */
         oct += obj.quan;
         if (obj == uball || obj == uchain)
+            continue;
+        /* an object in use, such as a bag of holding blowing up, stays */
+        if (obj.in_use)
             continue;
         /* boulders can fall too, but rarely & never due to rocks */
         if ((isrock && obj.otyp == BOULDER)
@@ -1983,6 +1991,7 @@ import { char, int, ord, schar, short, sizeof_string, unsigned } from "../rt/cty
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { sprintf, strcat, strchr, strcpy, strncpy } from "../rt/libc.js";
 import { init_string, stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
+import { ext_door_site, ext_hero_kick } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { ptr_to, ref_of } from "../rt/struct.js";
 import { snuff_candle } from "./apply.js";

@@ -29,15 +29,19 @@ export function _(s) {
   if (machine.findLiteral) {
     // an existing copy in the memory image (read-only data, never written or snapshotted)
     a = machine.findLiteral(s);
-    if (a) { interned.set(s, a); literalAt.set(a, s); rt_journal(() => { interned.delete(s); literalAt.delete(a); }); return a; }
+    if (a) {
+      const make = () => { interned.set(s, a); literalAt.set(a, s); };
+      make();
+      rt_journal(() => { interned.delete(s); literalAt.delete(a); }, make);
+      return a;
+    }
   }
   for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 255) throw new Error(`rt: literal with a character above 255: ${JSON.stringify(s)}`);
   a = arena_alloc(s.length + 1, 1);
   put_string(a, s);
-  interned.set(s, a);
-  inArena.add(s);
-  literalAt.set(a, s);
-  rt_journal(() => { interned.delete(s); inArena.delete(s); literalAt.delete(a); });
+  const make = () => { interned.set(s, a); inArena.add(s); literalAt.set(a, s); };
+  make();
+  rt_journal(() => { interned.delete(s); inArena.delete(s); literalAt.delete(a); }, make);
   return a;
 }
 

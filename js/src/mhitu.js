@@ -1,4 +1,4 @@
-/* NetHack 5.0	mhitu.c	$NHDT-Date: 1775259433 2026/04/03 15:37:13 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.341 $ */
+/* $NHDT-Header: NetHack 5.0 mhitu.c 2026/06/20_22:26:43 NetHack-5.0:1.349 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -746,6 +746,14 @@ export function mattacku(mtmp) { /* int */
             || (gs.skipdrin && mattk.aatyp == AT_TENT
                 && mattk.adtyp == AD_DRIN))
             continue;
+        { /* extension hook monster_attack_hero (API.md §3), js/ext/host.js; 0 skips the slot, 2 a listener killed the attacker, 1 attacks; AT_NONE slots are not asked */
+            let ext = mattk.aatyp == AT_NONE ? 1 : ext_monster_attack_hero(mtmp, i + 1);
+
+            if (ext == 2)
+                return 1;
+            if (!ext)
+                continue;
+        }
 
         switch (mattk.aatyp) {
         case AT_CLAW: /* "hand to hand" attacks */
@@ -1242,7 +1250,7 @@ function gulpmu(mtmp, mattk) { /* int */
     let tim_tmp;
     let otmp2, nextobj;
     let i;
-    let physical_damage = FALSE;
+    let physical_damage = FALSE, total_digestion = FALSE;
 
     if (!u.uswallow) { /* swallows you */
         let omx = mtmp.mx, omy = mtmp.my;
@@ -1372,6 +1380,7 @@ function gulpmu(mtmp, mattk) { /* int */
             u.uswldtim = 0;
             tmp = 0;
         } else if (u.uswldtim == 0) {
+            total_digestion = TRUE;
             pline(_("%s totally digests you!"), Monnam(mtmp));
             tmp = u.uhp;
             if (Half_physical_damage())
@@ -1497,7 +1506,7 @@ function gulpmu(mtmp, mattk) { /* int */
 
     if (physical_damage) {
         /* same damage reduction for AC as in hitmu */
-        if (u.uac < 0)
+        if (u.uac < 0 && !total_digestion)
             tmp -= rnd(-u.uac);
         if (tmp < 0)
             tmp = 1;
@@ -2601,6 +2610,7 @@ import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { and64, or64 } from "../rt/int64.js";
 import { sprintf, strcmp, strcpy } from "../rt/libc.js";
 import { stack_array, stack_struct, stack_var, static_array, static_var } from "../rt/locals.js";
+import { ext_monster_attack_hero } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { addr_of, elt, ptr_add, ptr_to, ref_of, struct_assign } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";

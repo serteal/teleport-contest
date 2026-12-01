@@ -1,4 +1,4 @@
-/* NetHack 5.0	sounds.c	$NHDT-Date: 1736530208 2025/01/10 09:30:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.165 $ */
+/* $NHDT-Header: NetHack 5.0 sounds.c 2026/09/30_14:47:34 NetHack-5.0:1.179 $ */
 /*      Copyright (c) 1989 Janet Walz, Mike Threepoint */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -1338,6 +1338,8 @@ function dochat() { /* int */
               xresponse);
         return ECMD_OK;
     }
+    if (ext_chat(mtmp)) /* extension hook chat (API.md §3), js/ext/host.js; 1: a listener answered (one turn) */
+        return ECMD_TIME;
     return domonnoise(mtmp);
 }
 
@@ -1462,6 +1464,8 @@ export function tiphat() { /* int */
     } } break; }
     return res;
 }
+
+global_scalar("sounddir", ptr_to(char), 0);
 
 /* #ifdef USER_SOUNDS: not in this build */
 
@@ -1674,10 +1678,12 @@ import {
 } from "./youprop.h.macros.js";
 import { SIZE } from "../rt/cmacros.js";
 import { char, int, ord, sizeof, sizeof_string, unsigned } from "../rt/ctypes.js";
+import { global_scalar } from "../rt/globals.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { and64u } from "../rt/int64.js";
 import { sprintf, strcat, strchr, strcmp, strcpy, strlen } from "../rt/libc.js";
 import { init_string, stack_array, static_array, static_struct } from "../rt/locals.js";
+import { ext_chat } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { array_of, elt, ptr_to, ref_of, struct, struct_assign } from "../rt/struct.js";
 import { midnight, night } from "./calendar.js";

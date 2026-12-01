@@ -1,4 +1,4 @@
-/* NetHack 5.0	getline.c	$NHDT-Date: 1701285885 2023/11/29 19:24:45 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.59 $ */
+/* $NHDT-Header: NetHack 5.0 getline.c 2026/06/20_22:26:43 NetHack-5.0:1.74 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2006. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -259,6 +259,10 @@ export function tty_get_ext_cmd() { /* int */
     hooked_tty_getlin(extcmd_char, buf,
                       !gi.in_doagain ? ext_cmd_getlin_hook : no_hook);
     mungspaces(buf);
+    if (iflags.undo) {
+        nhjs_cut_extcmd_count(buf); /* "undo 87" -> "undo", 87 kept for
+                                       doundo() (UNDO.md, "#undo and #redo") */
+    }
 
     nmatches = (chars[buf + 0] == ord('\0') || chars[buf + 0] == ord('\x1b')) ? -1
               : extcmds_match(buf, ECM_IGNOREAC | ECM_EXACTMATCH, ecmatches);
@@ -266,6 +270,9 @@ export function tty_get_ext_cmd() { /* int */
         if (nmatches != -1)
             pline(_("%s%.60s: unknown extended command."),
                   visctrl(chars[extcmd_char + 0]), buf);
+        else
+            nhjs_extcmd_cancelled(); /* Esc or an empty line: no move (UNDO.md,
+                                        "Cancelling"), js/phase2/session.js */
         return -1;
     }
 
@@ -296,6 +303,7 @@ import {
 import { gi, gt, iflags, program_state } from "../../src/decl.js";
 import { eos, mungspaces, visctrl } from "../../src/hacklib.js";
 import { custompline, pline } from "../../src/pline.js";
+import { nhjs_cut_extcmd_count, nhjs_extcmd_cancelled } from "../../sys/c2js/nhjs_tty_api.js";
 import { term_curs_set, tty_nhbell } from "./termcap.js";
 import { addtopl, more, putsyms, tty_doprev_message } from "./topl.js";
 import { tty_clear_nhwindow, tty_nhgetch, wins } from "./wintty.js";

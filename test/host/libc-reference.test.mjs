@@ -27,7 +27,7 @@ function cstr(bytes) {
 }
 const hexBytes = (h) => Uint8Array.from(Buffer.from(h, "hex"));
 
-test("regex: regcomp codes and regexec results of the reference dialect (host/regex.js)", () => {
+test("regex: regcomp codes and regexec results of host/regex.js where it agrees with GNU libc", () => {
   const { subjects, cases } = fixture("regex-reference.json");
   const subs = subjects.map(latin1);
   for (const [pattern, code, bits] of cases) {
@@ -47,14 +47,13 @@ test("regex: through rt/libc.js regcomp/regexec/regfree, as posixregex.c calls t
     assert.equal(libc.regexec(preg, _(subject), 0, 0, 0), want ? 0 : libc.REG_NOMATCH, `${pattern} ~ ${subject}`);
     libc.regfree(preg);
   };
-  check("\\bcursed\\b", "bcursedb", true); // no GNU escapes: \b is a literal b
-  check("\\bcursed\\b", "a cursed dagger", false);
-  check("[[:<:]]cursed[[:>:]]", "an uncursed dagger", false);
-  check("[[:<:]]cursed[[:>:]]", "a cursed dagger", true);
-  check("a{,2}", "a{,2}", true); // a '{' not followed by a number is literal
+  check("\\bcursed\\b", "a cursed dagger", true); // GNU operators: \b is a word boundary
+  check("\\<cursed\\>", "an uncursed dagger", false);
+  check("[[:<:]]cursed[[:>:]]", "a cursed dagger", true); // TRE's word start and end (GNU: REG_ECTYPE)
+  check(".*?gold", "42 gold pieces", true); // a repetition of a repetition
   check("x([[:<:]])?", "x", false); // TRE: the empty path keeps the group's assertion
-  // errors: the dialect's codes; the regex_t is left empty, so regfree() of a failed regcomp is harmless
-  for (const [pattern, code] of [["", 14], ["a||b", 14], ["a**", 13], ["a{256}", 18], ["a{1", 9], ["[[:foo:]]", 4], ["(", 8]]) {
+  // errors: GNU's codes; the regex_t is left empty, so regfree() of a failed regcomp is harmless
+  for (const [pattern, code] of [["*a", 13], ["a|*", 13], ["^*", 13], ["{1}", 13], ["a{256}", 15], ["a{1", 9], ["[[:foo:]]", 4], ["(", 8], ["[", 2]]) {
     m.clib.HEAPU8.fill(0xaa, preg, preg + 32);
     assert.equal(libc.regcomp(preg, _(pattern), REG_EXTENDED | REG_NOSUB), code, pattern);
     libc.regfree(preg);

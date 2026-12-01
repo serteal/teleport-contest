@@ -1,4 +1,4 @@
-/* NetHack 5.0	rnd.c	$NHDT-Date: 1596498205 2020/08/03 23:43:25 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.30 $ */
+/* $NHDT-Header: NetHack 5.0 rnd.c 2026/06/20_22:26:43 NetHack-5.0:1.43 $ */
 /*      Copyright (c) 2004 by Robert Patrick Rankin               */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -154,6 +154,11 @@ export function rn2(x) { /* int */
     const $frame = stack_frame(); try {
     let result;
 
+    if (x <= 0) {
+        impossible(_("rn2(%d) attempted"), x);
+        return 0;
+    }
+
     result = RND(x);
     if (rng_logfile[0]) {
         let buf = stack_array(char, 32);
@@ -171,6 +176,11 @@ export function rnl(x) { /* int */
     let i, adjustment;
     /* Internal rn2 call inherits caller context from the rnl macro --
        no save/clear needed. */
+
+    if (x <= 0) {
+        impossible(_("rnl(%d) attempted"), x);
+        return 0;
+    }
 
     adjustment = Luck();
     if (x <= 15) {
@@ -213,6 +223,11 @@ export function rnd(x) { /* int */
     const $frame = stack_frame(); try {
     let result;
 
+    if (x <= 0) {
+        impossible(_("rnd(%d) attempted"), x);
+        return 1;
+    }
+
     result = RND(x) + 1;
     if (rng_logfile[0]) {
         let buf = stack_array(char, 32);
@@ -232,6 +247,11 @@ export function d(n, x) { /* int */
     const $frame = stack_frame(); try {
     let tmp = n;
     let orig_n = n;
+
+    if (x < 0 || n < 0 || (x == 0 && n != 0)) {
+        impossible(_("d(%d,%d) attempted"), n, x);
+        return 1;
+    }
 
     while (n--)
         tmp += RND(x);
@@ -357,4 +377,5 @@ import { u } from "./decl.js";
 import { panic } from "./end.js";
 import { sgn } from "./hacklib.js";
 import { isaac64_init, isaac64_next_uint64 } from "./isaac64.js";
+import { impossible } from "./pline.js";
 import { sys_random_seed } from "../sys/unix/unixmain.js";

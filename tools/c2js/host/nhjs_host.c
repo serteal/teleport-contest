@@ -120,9 +120,9 @@ ask_about_panic_save(void)
     }
 }
 
-/* regerror() with the messages of Henry Spencer's regex package (BSD
-   licence), lib/libc/regex/regerror.c.  Codes 1-13 are those of the
-   port's <regex.h>; 14-18 are the package's own. */
+/* regerror() with the messages of the reference C library (GNU libc).
+   Codes 1-13 are those of the port's <regex.h>; 14-16 are GNU's own (the
+   port's regcomp, js/host/regex.js, returns 15). */
 size_t
 nhjs_regerror(int errcode, const regex_t *preg, char *errbuf,
               size_t errbuf_size)
@@ -131,26 +131,22 @@ nhjs_regerror(int errcode, const regex_t *preg, char *errbuf,
         int code;
         const char *explain;
     } rerrs[] = {
-        { REG_NOMATCH, "regexec() failed to match" },
-        { REG_BADPAT, "invalid regular expression" },
-        { REG_ECOLLATE, "invalid collating element" },
-        { REG_ECTYPE, "invalid character class" },
-        { REG_EESCAPE, "trailing backslash (\\)" },
-        { REG_ESUBREG, "invalid backreference number" },
-        { REG_EBRACK, "brackets ([ ]) not balanced" },
-        { REG_EPAREN, "parentheses not balanced" },
-        { REG_EBRACE, "braces not balanced" },
-        { REG_BADBR, "invalid repetition count(s)" },
-        { REG_ERANGE, "invalid character range" },
-        { REG_ESPACE, "out of memory" },
-        { REG_BADRPT, "repetition-operator operand invalid" },
-        /* codes beyond <regex.h>; the port's regcomp (js/host/regex.js)
-           returns 14 and 18 */
-        { 14, "empty (sub)expression" },             /* REG_EMPTY */
-        { 15, "\"can't happen\" -- you found a bug" }, /* REG_ASSERT */
-        { 16, "invalid argument to regex routine" }, /* REG_INVARG */
-        { 17, "illegal byte sequence" },             /* REG_ILLSEQ */
-        { 18, "maximum repetition exceeds 255" },    /* REG_BADMAX */
+        { REG_NOMATCH, "No match" },
+        { REG_BADPAT, "Invalid regular expression" },
+        { REG_ECOLLATE, "Invalid collation character" },
+        { REG_ECTYPE, "Invalid character class name" },
+        { REG_EESCAPE, "Trailing backslash" },
+        { REG_ESUBREG, "Invalid back reference" },
+        { REG_EBRACK, "Unmatched [, [^, [:, [., or [=" },
+        { REG_EPAREN, "Unmatched ( or \\(" },
+        { REG_EBRACE, "Unmatched \\{" },
+        { REG_BADBR, "Invalid content of \\{\\}" },
+        { REG_ERANGE, "Invalid range end" },
+        { REG_ESPACE, "Memory exhausted" },
+        { REG_BADRPT, "Invalid preceding regular expression" },
+        { 14, "Premature end of regular expression" }, /* REG_EEND */
+        { 15, "Regular expression too big" },          /* REG_ESIZE */
+        { 16, "Unmatched ) or \\)" },                  /* REG_ERPAREN */
     };
     const char *s = "*** unknown regexp error code ***";
     size_t i, len;

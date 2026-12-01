@@ -1,4 +1,4 @@
-export default String.raw`-- NetHack themerms.lua	$NHDT-Date: 1744445274 2025/04/12 00:07:54 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.40 $
+export default String.raw`
 --	Copyright (c) 2020 by Pasi Kallinen
 -- NetHack may be freely redistributed.  See license for details.
 --
@@ -277,6 +277,24 @@ themeroom_fills = {
          end
       end,
    },
+
+   {
+      name = "Meat",
+      contents = function(rm)
+         local meats = { "meatball", "meatball", "meat ring",
+                         "meat stick", "enormous meatball" };
+         local i = d(5, 5);
+         while (i > 0) do
+            local meatidx = math.random(#meats);
+            des.object({ id = meats[meatidx] });
+            i = i - meatidx;
+         end
+         if (nh.level_difficulty() > 8 and percent(75)) then
+            des.monster({ id = "flesh golem", waiting = true });
+         end
+      end,
+   },
+
 };
 
 themerooms = {
@@ -796,7 +814,7 @@ xx|.....|xx
             if itmcls[ "material" ] == "glass" then
                   -- explicitly force chest to be unlocked
                   box = des.object({ id = "chest", coord = chest_spots[1],
-                                    olocked = "no" });
+                                    locked = false });
             else
                   -- accept random locked/unlocked state
                   box = des.object({ id = "chest", coord = chest_spots[1] });

@@ -79,6 +79,8 @@ export const struct_instance_globals_a = struct("struct_instance_globals_a", {
         a chain of objects, use alternate phrasing after the first message */
     acid_ctx: "struct_h2o_ctx",
 
+    articulo_mortis: long,
+
     havestate: boolean,
 });
 
@@ -237,6 +239,7 @@ export const DOMOVE_WALK = 0x00000001; export const DOMOVE_RUSH = 0x00000002; ex
     /* new */
     deferred_showpaths: boolean,
     deferred_showpaths_dir: ptr_to(char),
+    disable_glyphname_hash_indices_prefill: boolean,
 
     havestate: boolean,
 });
@@ -660,6 +663,9 @@ export const struct_instance_globals_p = struct("struct_instance_globals_p", {
     pline_flags: unsigned,
     prevmsg: array_of(char, BUFSZ),
 
+    /* mon.c */
+    pending_terrain_effects: unsigned,
+
     /* potion.c */
     potion_nothing: int,
     potion_unkn: int,
@@ -677,6 +683,9 @@ export const struct_instance_globals_p = struct("struct_instance_globals_p", {
     poly_zapped: int,
 
     /* new stuff */
+    puzzling_criteria: int,
+    puzzling_ilets: array_of(char, invlet_basic + 1),
+
     havestate: boolean,
 });
 
@@ -844,6 +853,9 @@ export const struct_instance_globals_u = struct("struct_instance_globals_u", {
     /* decl.c */
     unweapon: boolean,
 
+        /* revision.c */
+    uplift_needed_rev0_to_rev1: int,
+
     /* role.c */
     urole: "struct_Role", /* player's role. May be munged in role_init() */
     urace: "struct_Race", /* player's race. May be munged in role_init() */
@@ -913,7 +925,7 @@ export const struct_instance_globals_w = struct("struct_instance_globals_w", {
     /* new */
     wsettings: "struct_win_settings", /* wintype.h */
     were_changes: long, /* were.c, allmain.c */
-
+    whitelist_shk: long,
     havestate: boolean,
 });
 
@@ -1025,7 +1037,7 @@ export const struct_instance_globals_saved_m = struct("struct_instance_globals_s
     mapseenchn: ptr_to("struct_mapseen"), /*DUNGEON_OVERVIEW*/
     /* decl.c */
     moves: long, /* turn counter */
-    mvitals: array_of("struct_mvitals", NUMMONS),
+    mvitals: array_of("struct_mvitals", NUMMONS + EXT_MAX_MONSTERS),
 });
 
 export const struct_instance_globals_saved_n = struct("struct_instance_globals_saved_n", {
@@ -1100,6 +1112,10 @@ export const struct_instance_globals_saved_y = struct("struct_instance_globals_s
 });
 
 /* flags describing game's current state */
+/* flags describing current level's loading/making/readiness status;
+ * restlevelstate() already associated term 'levelstate' for a different
+ * purpose, so attempt to avoid confusion
+ */
 
 export const struct_const_globals = struct("struct_const_globals", {
     zeroobj: "struct_obj", /* used to zero out a struct obj */
@@ -1114,11 +1130,13 @@ import { MAXOCLASSES } from "./defsym.h.js";
 import { BONESSIZE, LOCKNAMESIZE, SAVESIZE } from "./fnamesiz.h.js";
 import {
     BUFSZ, COLNO, MAXDUNGEON, MAXNROFROOMS, PL_CSIZ, PL_FSIZ, PL_NSIZ, PL_PSIZ, QBUFSZ, ROWNO,
+    EXT_MAX_MONSTERS,
     TBUFSZ, boolean, coordxy, xint16,
 } from "./global.h.js";
 import {
     CVT_BUF_SIZE, ENTITIES, LUA_COPYRIGHT_BUFSIZ, LUA_VER_BUFSIZ, MAXLINFO, MAX_MENU_MAPPED_CMDS,
     NHUUIDSZ, NUM_BP, NUM_CQS, PREFIX_COUNT, SYM_MAX, WINTYPELEN, WIZKIT_MAX, cmdcount_nht,
+    invlet_basic,
 } from "./hack.h.js";
 import { uint8 } from "./integer.h.js";
 import { NUMMONS } from "./monsters.h.js";

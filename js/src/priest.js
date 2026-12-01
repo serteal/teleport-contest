@@ -1,4 +1,4 @@
-/* NetHack 5.0	priest.c	$NHDT-Date: 1764567778 2025/11/30 21:42:58 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.106 $ */
+/* $NHDT-Header: NetHack 5.0 priest.c 2026/06/20_22:26:43 NetHack-5.0:1.112 $ */
 /* Copyright (c) Izchak Miller, Steve Linhart, 1989.              */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -738,7 +738,6 @@ export function in_your_sanctuary(
 export function ghod_hitsu(priest) { /* void */
     let troom;
     let oldbuzzer;
-    let oldcurrwand;
     let x, y, ax, ay;
     let roomno = temple_occupied(u.urooms);
 
@@ -803,14 +802,14 @@ export function ghod_hitsu(priest) { /* void */
         break;
     }
 
-    /* bolt of lightning cast by unspecified monster */
-    oldcurrwand = gc.current_wand;
-    gc.current_wand = null;
+    /* bolt of lightning cast by unspecified monster; leave current_wand
+       alone: the bolt might destroy the wand the hero is zapping, and
+       maybe_destroy_item() clears current_wand when that happens so the
+       zap code knows the wand is gone */
     oldbuzzer = gb.buzzer;
     gb.buzzer = null;
     buzz(BZ_M_SPELL(BZ_OFS_AD(AD_ELEC)), 6, x, y, sgn(gt.tbx), sgn(gt.tby));
     gb.buzzer = oldbuzzer;
-    gc.current_wand = oldcurrwand;
     exercise(A_WIS, FALSE);
 }
 
@@ -917,7 +916,7 @@ import { addr_of, elt, ptr_diff, ptr_to, ref_of, view_of } from "../rt/struct.js
 import { alloc } from "./alloc.js";
 import { adjalign, exercise } from "./attrib.js";
 import {
-    flags, gb, gc, gi, gm, gn, gt, program_state, svd, svm, svr, u, xdir, ydir,
+    flags, gb, gi, gm, gn, gt, program_state, svd, svm, svr, u, xdir, ydir,
 } from "./decl.js";
 import { canseemon, newsym } from "./display.js";
 import { Monnam, bogon_is_pname, mon_nam, mon_pmname, rndmonnam } from "./do_name.js";

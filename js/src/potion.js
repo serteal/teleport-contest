@@ -1,4 +1,4 @@
-/* NetHack 5.0	potion.c	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.279 $ */
+/* $NHDT-Header: NetHack 5.0 potion.c 2026/06/20_22:26:43 NetHack-5.0:1.290 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2013. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -372,7 +372,7 @@ export function make_deaf(xtime, talk) { /* void */
 
 /* set or clear "slippery fingers" */
 export function make_glib(xtime) { /* void */
-    disp.botl |= (+!Glib() ^ +!!xtime);
+    disp.botl |= (+!!Glib() ^ +!!xtime);
     set_itimeout(ref_of(u.uprops[GLIB], "intrinsic"), xtime);
     /* may change "(being worn)" to "(being worn; slippery)" or vice versa */
     if (uarmg)
@@ -2098,6 +2098,7 @@ export function dodip() { /* int */
     let potion, obj;
     let qbuf = stack_array(char, QBUFSZ), obuf = stack_array(char, QBUFSZ);
     let shortestname; /* last resort obj name for prompt */
+    let dipped; /* object_used dip's answer */
     let here = uchar(levl()[u.ux][u.uy].typ);
     let is_hands, at_pool = is_pool(u.ux, u.uy),
             at_fountain = IS_FOUNTAIN(here), at_sink = IS_SINK(here),
@@ -2109,6 +2110,8 @@ export function dodip() { /* int */
         return ECMD_CANCEL;
     if (inaccessible_equipment(obj, _("dip"), FALSE))
         return ECMD_OK;
+    if ((dipped = ext_object_used(obj, _("dip"))) >= 0) /* extension hook object_used dip (API.md §3), js/ext/host.js; -1 for NetHack's own #dip, else ECMD_TIME (handled) */
+        return dipped;
 
     is_hands = +(obj == hands_obj);
     shortestname = (is_hands || is_plural(obj) || pair_of(obj)) ? _("them")
@@ -2834,6 +2837,7 @@ import { assert, sprintf, strcmp, strcpy } from "../rt/libc.js";
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import { ext_object_used } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { array_of, ptr_to, ref_of, struct_assign } from "../rt/struct.js";
 import { unfixable_trouble_count } from "./apply.js";

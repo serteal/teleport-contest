@@ -1,4 +1,4 @@
-/* NetHack 5.0	display.c	$NHDT-Date: 1777000050 2026/04/23 19:07:30 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.263 $ */
+/* $NHDT-Header: NetHack 5.0 display.c 2026/06/20_22:26:43 NetHack-5.0:1.272 $ */
 /* Copyright (c) Dean Luick, with acknowledgements to Kevin Darcy */
 /* and Dave Cohrs, 1990.                                          */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -531,18 +531,18 @@ function display_monster(
                 num = pet_to_glyph(mon, rn2_on_display_rng);
         } else if (sightflags == DETECTED) {
             if (worm_tail)
-                num = detected_monnum_to_glyph(what_mon(PM_LONG_WORM_TAIL,
-                                                        rn2_on_display_rng),
-                                               mgendercode);
+                num = (ext_pm_like(what_mon(PM_LONG_WORM_TAIL,
+                                                        rn2_on_display_rng)) + (((mgendercode) == MALE) ? GLYPH_DETECT_MALE_OFF : GLYPH_DETECT_FEM_OFF));
             else
-                num = detected_mon_to_glyph(mon, rn2_on_display_rng);
+                num = detected_mon_to_glyph(mon, rn2_on_display_rng)
+;
         } else {
             if (worm_tail)
-                num = monnum_to_glyph(what_mon(PM_LONG_WORM_TAIL,
-                                               rn2_on_display_rng),
-                                      mgendercode);
+                num = (ext_pm_like(what_mon(PM_LONG_WORM_TAIL,
+                                               rn2_on_display_rng)) + (((mgendercode) == MALE) ? GLYPH_MON_MALE_OFF : GLYPH_MON_FEM_OFF));
             else
-                num = mon_to_glyph(mon, rn2_on_display_rng);
+                num = mon_to_glyph(mon, rn2_on_display_rng)
+;
         }
         show_mon_or_warn(x, y, num);
         mon.meverseen = 1;
@@ -1067,6 +1067,7 @@ export const TMP_AT_MAX_GLYPHS = (COLNO * 2);
 
  const struct_tmp_glyph = struct("struct_tmp_glyph", {
     saved: array_of("struct_nhcoord", TMP_AT_MAX_GLYPHS),
+    shown_on_map: array_of(schar, TMP_AT_MAX_GLYPHS),
     sidx: int,
     style: int,
     glyph: int,
@@ -1076,6 +1077,7 @@ export const TMP_AT_MAX_GLYPHS = (COLNO * 2);
 export function tmp_at(x, y) { /* void */
     let tglyph = static_var("tmp_at.tglyph", ptr_to(struct_tmp_glyph), null);
     let tmp;
+    let suppress_show = FALSE;
 
     switch (x) {
     case DISP_BEAM:
@@ -1121,27 +1123,42 @@ export function tmp_at(x, y) { /* void */
                 let i;
 
                 /* Erase (reset) from source to end */
-                for (i = 0; i < tglyph[0].sidx; i++)
+                for (i = 0; i < tglyph[0].sidx; i++) {
                     newsym(tglyph[0].saved[i].x, tglyph[0].saved[i].y);
+                    chars[tglyph[0].shown_on_map + i] = FALSE;
+                }
             } else if (tglyph[0].style == DISP_TETHER) {
                 let i;
 
                 if (y == BACKTRACK && tglyph[0].sidx > 1) {
                     /* backtrack */
                     for (i = tglyph[0].sidx - 1; i > 0; i--) {
-                        newsym(tglyph[0].saved[i].x, tglyph[0].saved[i].y);
-                        show_glyph(tglyph[0].saved[i - 1].x,
-                                   tglyph[0].saved[i - 1].y, tglyph[0].glyph);
-                        flush_screen(0); /* make sure it shows up */
-                        nh_delay_output()();
+                        if (chars[tglyph[0].shown_on_map + i]) {
+                            newsym(tglyph[0].saved[i].x, tglyph[0].saved[i].y);
+                            chars[tglyph[0].shown_on_map + i] = FALSE;
+                        }
+                        if (cansee(tglyph[0].saved[i - 1].x,
+                                   tglyph[0].saved[i - 1].y)) {
+                            chars[tglyph[0].shown_on_map + (i - 1)] = TRUE;
+                            show_glyph(tglyph[0].saved[i - 1].x,
+                                       tglyph[0].saved[i - 1].y, tglyph[0].glyph);
+                            flush_screen(0); /* make sure it shows up */
+                            nh_delay_output()();
+                        }
                     }
                     tglyph[0].sidx = 1;
                 }
-                for (i = 0; i < tglyph[0].sidx; i++)
-                    newsym(tglyph[0].saved[i].x, tglyph[0].saved[i].y);
+                for (i = 0; i < tglyph[0].sidx; i++) {
+                    if (chars[tglyph[0].shown_on_map + i])
+                        newsym(tglyph[0].saved[i].x, tglyph[0].saved[i].y);
+                }
             } else {              /* DISP_FLASH or DISP_ALWAYS */
-                if (tglyph[0].sidx) /* been called at least once */
-                    newsym(tglyph[0].saved[0].x, tglyph[0].saved[0].y);
+                if (tglyph[0].sidx) { /* been called at least once */
+                    if (chars[tglyph[0].shown_on_map + 0]) {
+                        newsym(tglyph[0].saved[0].x, tglyph[0].saved[0].y);
+                        chars[tglyph[0].shown_on_map + 0] = FALSE;
+                    }
+                }
             }
             /* tglyph->sidx = 0; -- about to be freed, so not necessary */
             tmp = tglyph[0].prev;
@@ -1154,10 +1171,13 @@ export function tmp_at(x, y) { /* void */
             if (!isok(x, y))
                 break;
             if (tglyph[0].style == DISP_BEAM || tglyph[0].style == DISP_ALL) {
-                if (tglyph[0].style != DISP_ALL && !cansee(x, y))
-                    break;
                 if (tglyph[0].sidx >= TMP_AT_MAX_GLYPHS)
                     break; /* too many locations */
+                if (tglyph[0].style != DISP_ALL && !cansee(x, y)) {
+                    chars[tglyph[0].shown_on_map + (tglyph[0].sidx)] = FALSE;
+                    suppress_show = TRUE;
+                    break;
+                }
                 /* save pos for later erasing */
                 tglyph[0].saved[tglyph[0].sidx].x = x;
                 tglyph[0].saved[tglyph[0].sidx].y = y;
@@ -1170,26 +1190,47 @@ export function tmp_at(x, y) { /* void */
 
                     px = elt(tglyph[0].saved, tglyph[0].sidx - 1).x;
                     py = elt(tglyph[0].saved, tglyph[0].sidx - 1).y;
-                    show_glyph(px, py, tether_glyph(px, py));
+                    if (cansee(px, py)) {
+                        chars[tglyph[0].shown_on_map + (tglyph[0].sidx - 1)] = TRUE;
+                        show_glyph(px, py, tether_glyph(px, py));
+                    } else {
+                        chars[tglyph[0].shown_on_map + (tglyph[0].sidx - 1)] = FALSE;
+                        suppress_show = TRUE;
+                    }
                 }
                 /* save pos for later use or erasure */
                 tglyph[0].saved[tglyph[0].sidx].x = x;
                 tglyph[0].saved[tglyph[0].sidx].y = y;
+                if (!cansee(x, y)) {
+                    chars[tglyph[0].shown_on_map + (tglyph[0].sidx)] = FALSE;
+                    suppress_show = TRUE;
+                } else {
+                    /* happens at end of this default case */
+                    chars[tglyph[0].shown_on_map + (tglyph[0].sidx)] = TRUE;
+                }
                 tglyph[0].sidx += 1;
             } else { /* DISP_FLASH/ALWAYS */
-                if (tglyph[0]
-                        .sidx) { /* not first call, so reset previous pos */
+                if (tglyph[0].sidx) { /* not first call, so reset previous pos */
                     newsym(tglyph[0].saved[0].x, tglyph[0].saved[0].y);
+                    chars[tglyph[0].shown_on_map + 0] = FALSE;
                     tglyph[0].sidx = 0; /* display is presently up to date */
                 }
-                if (!cansee(x, y) && tglyph[0].style != DISP_ALWAYS)
+                if (!cansee(x, y) && tglyph[0].style != DISP_ALWAYS) {
+                    suppress_show = TRUE;
+                    chars[tglyph[0].shown_on_map + 0] = FALSE;
                     break;
+                } else {
+                    /* happens at end of this default case */
+                    chars[tglyph[0].shown_on_map + 0] = TRUE;
+                }
                 tglyph[0].saved[0].x = x;
                 tglyph[0].saved[0].y = y;
                 tglyph[0].sidx = 1;
             }
 
-            show_glyph(x, y, tglyph[0].glyph); /* show it */
+            if (!suppress_show)
+                show_glyph(x, y, tglyph[0].glyph); /* show it */
+
             flush_screen(0);                 /* make sure it shows up */
             break;
         } /* end switch */
@@ -1396,7 +1437,7 @@ export function see_monsters() { /* void */
 
     /* loop through level.monsters (aka fmon) */
     for (mon = fmon(); mon; mon = mon.nmon) {
-        if (DEADMONSTER(mon))
+        if (DEADMONSTER(mon) || PARKEDMONSTER(mon))
             continue;
         if ((mon.mstate & MON_STILL_ARRIVING) != 0)
             continue;
@@ -2047,6 +2088,8 @@ export function flush_screen(cursor_on_u) { /* void */
     if (program_state.done_hup)
         return;
 
+    ext_flush_reflections(); /* api.map.reflect (API.md §5): each overlay redrawn from its source, js/ext/api.js flushReflections(); no answer */
+
     /* get this done now, before we place the cursor on the hero */
     if (disp.botl || disp.botlx)
         bot();
@@ -2435,6 +2478,7 @@ export function map_glyphinfo(
     }
     glyphinfo.ttychar = uchars[gs.showsyms + glyphinfo.gm.sym.symidx];
     glyphinfo.glyph = glyph;
+    ext_map_glyphinfo(x, y, glyph, glyphinfo); /* api.des.map_description glyph and color, api.map.reflect overlays, a module monster's color (API.md §2, §4, §5), js/ext/api.js mapGlyphinfo(); may rewrite glyphinfo */
 }
 
 /*
@@ -3503,7 +3547,7 @@ import {
 import {
     _canseemon, _is_safemon, _knowninvisible, _mon_visible, _mon_warning, _see_with_infrared,
     _sensemon, _tp_sensemon, altar_to_glyph, canspotself, cmap_to_glyph, covers_objects,
-    covers_traps, detected_mon_to_glyph, detected_monnum_to_glyph, engraving_to_glyph,
+    covers_traps, detected_mon_to_glyph, engraving_to_glyph,
     glyph_is_cmap, glyph_is_generic_object, glyph_is_invisible, glyph_is_monster,
     glyph_is_normal_generic_obj, glyph_is_nothing, glyph_is_pet, glyph_is_piletop_generic_obj,
     glyph_is_trap, glyph_is_unexplored, glyph_to_mon, hero_glyph, mon_to_glyph, monnum_to_glyph,
@@ -3522,6 +3566,7 @@ import {
     MON_STILL_ARRIVING, M_AP_FURNITURE, M_AP_MONSTER, M_AP_NOTHING, M_AP_OBJECT,
 } from "./monst.h.js";
 import { DEADMONSTER, M_AP_TYPE, U_AP_TYPE, is_lightblocker_mappear } from "./monst.h.macros.js";
+import { PARKEDMONSTER } from "./monst.h.macros.js";
 import { PM_LONG_WORM_TAIL, PM_TENGU } from "./monsters.h.js";
 import { OBJ_FLOOR, struct_obj } from "./obj.h.js";
 import { BOULDER, CORPSE, STATUE } from "./objects.h.js";
@@ -3568,6 +3613,7 @@ import { free } from "../rt/libc.js";
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_struct, static_var,
 } from "../rt/locals.js";
+import { ext_flush_reflections, ext_map_glyphinfo } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, elt, ptr_add, ptr_to, ref_of, struct, struct_assign, struct_copy, view_of,
@@ -3592,6 +3638,7 @@ import { sobj_at, update_inventory } from "./invent.js";
 import { cmap_to_type } from "./mkroom.js";
 import { iter_mons } from "./mon.js";
 import { mons } from "./monst.js";
+import { ext_pm_like } from "./monst.js";
 import { observe_object } from "./o_init.js";
 import { objects } from "./objects.js";
 import { do_screen_description } from "./pager.js";

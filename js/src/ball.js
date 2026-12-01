@@ -1,4 +1,4 @@
-/* NetHack 5.0	ball.c	$NHDT-Date: 1596498150 2020/08/03 23:42:30 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.51 $ */
+/* $NHDT-Header: NetHack 5.0 ball.c 2026/06/20_22:26:43 NetHack-5.0:1.80 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) David Cohrs, 2006. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -647,7 +647,8 @@ export function drag_ball(x, y, bc_control,
                 else
                     miss(xname(uball), victim);
             } /* now check again in case mon died */
-            if (!m_at(uchain.ox, uchain.oy)) {
+            if (!m_at(uchain.ox, uchain.oy)
+                && in_out_region(uchain.ox, uchain.oy)) {
                 u.ux = uchain.ox;
                 u.uy = uchain.oy;
                 newsym(u.ux0, u.uy0);
@@ -659,6 +660,9 @@ export function drag_ball(x, y, bc_control,
             ballx[0] = uchain.ox;
             bally[0] = uchain.oy;
             move_bc(0, bc_control[0], ballx[0], bally[0], chainx[0], chainy[0]);
+            /* weirdness: you were dragged back on account of the ball falling
+             * into the pit, but if you escape the pit, the ball is "on top of"
+             * the pit and does not hinder your movement further */
             spoteffects(TRUE);
             return FALSE;
         }
@@ -770,10 +774,11 @@ export function drop_ball(x, y) { /* void */
             && (is_pool(x, y)
                 || ((t = t_at(x, y))
                     && (is_pit(t.ttyp)
-                        || is_hole(t.ttyp))))) {
+                        || is_hole(t.ttyp))))
+            && in_out_region(x, y)) {
             u.ux = x;
             u.uy = y;
-        } else {
+        } else if (in_out_region(x - u.dx, y - u.dy)) {
             u.ux = x - u.dx;
             u.uy = y - u.dy;
         }
@@ -977,6 +982,7 @@ import { Yname2, otense, safe_typename, xname, yname } from "./objnam.js";
 import { encumber_msg } from "./pickup.js";
 import { You, You_feel, Your, impossible, pline, pline_The } from "./pline.js";
 import { body_part } from "./polyself.js";
+import { in_out_region } from "./region.js";
 import { rn2, rnd } from "./rnd.js";
 import { deltrap, fill_pit, reset_utrap, t_at } from "./trap.js";
 import { hmon } from "./uhitm.js";

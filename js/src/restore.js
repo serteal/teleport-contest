@@ -1,4 +1,4 @@
-/* NetHack 5.0	restore.c	$NHDT-Date: 1736530208 2025/01/10 09:30:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.234 $ */
+/* $NHDT-Header: NetHack 5.0 restore.c 2026/09/26_15:47:20 NetHack-5.0:1.274 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Michael Allison, 2009. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -380,6 +380,14 @@ function restmonchn(nhfp) { /* struct monst * */
             restshk(mtmp, ghostly);
         if (mtmp.ispriest)
             restpriest(mtmp, ghostly);
+        if (mtmp.isgd) {
+            /* fixup for new bit MON_PARKED added post 5.0.0 */
+            if (!mtmp.mx && (mtmp.mstate & MON_PARKED) == 0
+                && (mtmp.mstate & MON_MIGRATING) == 0) {
+                mtmp.mstate = and64(mtmp.mstate, ~TERRAIN_FALLOUT_MASK);
+                mtmp.mstate = or64(mtmp.mstate, MON_PARKED);
+            }
+        }
 
         if (!ghostly) {
             if (mtmp.m_id == svc.context.polearm.m_id)
@@ -446,7 +454,7 @@ function restgamestate(nhfp) { /* boolean */
     let newgameflags = stack_struct(struct_flag);
     let newgamecontext = stack_struct(struct_context_info); /* all 0, but has some pointers */
     let bc_obj;
-    let timebuf = stack_array(char, 15);
+    let timebuf = stack_array(char, NHDATELEN + 1);
     let uid = stack_var(ulong, 0);
 
     let defer_perm_invent, restoring_special;
@@ -515,6 +523,9 @@ function restgamestate(nhfp) { /* boolean */
     Sfi_int32(nhfp, ref_of(svw, "wtreserved"), _("wtreserved"));
     Sfi_you(nhfp, u, _("gamestate-you"));
     gy.youmonst.cham = u.mcham;
+    gy.youmonst.m_ap_type = (u.uspare1 & 0xff);
+    gy.youmonst.mappearance = unsigned(shr64(u.uspare1, 8));
+    u.uspare1 = 0;
 
     if (restoring_special && iflags.explore_error_flag) {
         /* savefile has wizard or explore mode, but player is no longer
@@ -523,12 +534,12 @@ function restgamestate(nhfp) { /* boolean */
         u.uhp = 0;
     }
 
-    Sfi_char(nhfp, timebuf, _("gamestate-ubirthday"), 14);
-    chars[timebuf + 14] = ord('\0');
+    Sfi_char(nhfp, timebuf, _("gamestate-ubirthday"), NHDATELEN);
+    chars[timebuf + NHDATELEN] = ord('\0');
     ubirthday = time_from_yyyymmddhhmmss(timebuf);
     sfi_long(nhfp, ref_of(urealtime, "realtime"), _("gamestate-realtime"));
-    Sfi_char(nhfp, timebuf, _("gamestate-start_timing"), 14);
-    chars[timebuf + 14] = ord('\0');
+    Sfi_char(nhfp, timebuf, _("gamestate-start_timing"), NHDATELEN);
+    chars[timebuf + NHDATELEN] = ord('\0');
 
     urealtime.start_timing = time_from_yyyymmddhhmmss(timebuf);
 
@@ -620,6 +631,14 @@ function restgamestate(nhfp) { /* boolean */
     restore_oracles(nhfp);
     Sfi_char(nhfp, svp.pl_character,
              _("gamestate-pl_character"), sizeof_member(svp, "pl_character"));
+    /* Previous versions had a bug that clobbered pl_character on restore.
+       Fill it in if it was clobbered. */
+    if (chars[svp.pl_character + 0] == ord('\0')) {
+        if ((Upolyd() ? u.mfemale : flags.female) && gu.urole.name.f)
+            strcpy(svp.pl_character, gu.urole.name.f);
+        else
+            strcpy(svp.pl_character, gu.urole.name.m);
+    }
     Sfi_char(nhfp, svp.pl_fruit, _("gamestate-pl_fruit"), sizeof_member(svp, "pl_fruit"));
     freefruitchn(gf.ffruit); /* clean up fruit(s) made by initoptions() */
     gf.ffruit = loadfruitchn(nhfp);
@@ -690,12 +709,16 @@ function restlevelfile(ltmp) { /* int */
 export function dorecover(nhfp) { /* int */
     const $frame = stack_frame(); try {
     let ltmp = stack_var(xint8, 0);
-    let rtmp;
+    let rtmp, plnres = 0;
+    let plname = stack_array(char, PL_NSIZ_PLUS);
 
     /* suppress map display if some part of the code tries to update that */
     program_state.restoring = REST_GSTATE;
 
-    get_plname_from_file(nhfp, svp.plname, TRUE);
+    plnres = get_plname_from_file(nhfp, plname, sizeof(array_of(char, PL_NSIZ_PLUS)), TRUE);
+    if (plnres < 0)
+        plnabort(plnres);
+    Snprintf(svp.plname, sizeof_member(svp, "plname"), _("%s"), plname);
     /*
      * The position in the save file is now here:
      *
@@ -726,9 +749,6 @@ export function dorecover(nhfp) { /* int */
     init_oclass_probs(); /* recompute go.oclass_prob_totals[] */
 
     restlevelstate();
-
-    savestateinlock();
-
     rtmp = restlevelfile(ledger_no(u.uz));
     if (rtmp < 2)
         return rtmp; /* dorecover called recursively */
@@ -760,8 +780,11 @@ export function dorecover(nhfp) { /* int */
     restoreinfo.mread_flags = 0;
 
     rewind_nhfile(nhfp);        /* return to beginning of file */
-    validate(nhfp, 0, FALSE);
-    get_plname_from_file(nhfp, svp.plname, TRUE);
+    validate(nhfp, 0, FALSE, 0);
+    plnres = get_plname_from_file(nhfp, plname, sizeof(array_of(char, PL_NSIZ_PLUS)), TRUE);
+    if (plnres < 0)
+        plnabort(plnres);
+    Snprintf(svp.plname, sizeof_member(svp, "plname"), _("%s"), plname);
 
     /* not 0 nor REST_GSTATE nor REST_LEVELS */
     program_state.restoring = REST_CURRENT_LEVEL;
@@ -770,6 +793,11 @@ export function dorecover(nhfp) { /* int */
     close_nhfile(nhfp);
     restlevelstate();
     program_state.something_worth_saving = 1; /* useful data now exists */
+
+    if (gu.uplift_needed_rev0_to_rev1 == 1) {
+        /* they've all been uplifted now */
+        gu.uplift_needed_rev0_to_rev1 = 0;
+    }
 
     if (!wizard() && !discover())
         delete_savefile();
@@ -800,6 +828,11 @@ export function dorecover(nhfp) { /* int */
 
     run_timers(); /* expire all timers that have gone off while away */
     program_state.restoring = 0; /* affects bot() so clear before docrt() */
+
+    /* first checkpoint of the restored session; every level file has been
+       written and the current level has been read back in, so recover has
+       something to work with even if the player never changes level */
+    save_currentstate();
 
     if (ge.early_raw_messages && !program_state.beyond_savefile_load) {
         /*
@@ -848,6 +881,18 @@ function rest_stairs(nhfp) { /* void */
         newst = stairway_at(stway.sx, stway.sy);
         if (newst)
             newst.u_traversed = stway.u_traversed;
+    }
+
+    /* stairway_add() prepends; reverse once so the rebuilt chain
+       keeps the order that was saved */
+    {
+        let sprev = null, scur = gs.stairs, snxt;
+
+        while (scur) {
+            snxt = scur.next, scur.next = sprev;
+            sprev = scur, scur = snxt;
+        }
+        gs.stairs = sprev;
     }
     } finally { stack_pop($frame); }
 }
@@ -919,6 +964,8 @@ export function getlev(nhfp, pid, lev) { /* void */
     let tmpc = null;
 
     program_state.in_getlev = TRUE;
+    level_status_init();
+    level_status.loading = 1;
 
     if (ghostly)
         clear_id_mapping();
@@ -956,13 +1003,15 @@ export function getlev(nhfp, pid, lev) { /* void */
         }
     }
     sfi_long(nhfp, ref_of(svo, "omoves"), _("lev-timestmp"));
+    if (ghostly)
+        ga.articulo_mortis = svo.omoves;
     elapsed = (svm.moves - svo.omoves);
 
     rest_stairs(nhfp);
     Sfi_dest_area(nhfp, svu.updest, _("lev-updest"));
     Sfi_dest_area(nhfp, svd.dndest, _("lev-dndest"));
     Sfi_levelflags(nhfp, svl.level.flags, _("lev-level_flags"));
-    rest_adjust_levelflags();
+    rest_adjust_levelflags(elapsed, ghostly);
     if (svd.doors) {
         free(addr_of(svd.doors));
         svd.doors = null;
@@ -1006,10 +1055,23 @@ export function getlev(nhfp, pid, lev) { /* void */
             break;
     }
     dealloc_trap(trap);
+    /* the loop above prepends, reversing saved order; reverse once so
+       the restored chain matches the order that was written */
+    {
+        let tprev = null, tcur = gf.ftrap, tnxt;
+
+        while (tcur) {
+            tnxt = tcur.ntrap, tcur.ntrap = tprev;
+            tprev = tcur, tcur = tnxt;
+        }
+        gf.ftrap = tprev;
+    }
 
     svl.level.objlist = restobjchn(nhfp, FALSE);
-
-    find_lev_obj();
+    /* more work needs to be done on fobj in find_lev_obj() further down,
+     * but that needs to happen after set_residency() so that shop_keeper()
+     * will return correct results during the processing.
+     */
 
     /* restobjchn()'s `frozen' argument probably ought to be a callback
        routine so that we can check for objects being buried under ice */
@@ -1021,17 +1083,27 @@ export function getlev(nhfp, pid, lev) { /* void */
     for (x = 0; x < COLNO; x++)
         for (y = 0; y < ROWNO; y++)
             svl.level.monsters[x][y] = null;
-    for (mtmp = fmon(); mtmp; mtmp = mtmp.nmon) {
+    /* find_lev_obj() needs set_residency() for shop_keeper(), and the
+       monster loop below needs svl.level.objects[][] for hideunder() */
+    for (mtmp = fmon(); mtmp; mtmp = mtmp.nmon)
         if (mtmp.isshk)
             set_residency(mtmp, FALSE);
+    level_status.shkready = 1;
+    find_lev_obj();
+    for (mtmp = fmon(); mtmp; mtmp = mtmp.nmon) {
+        if ((mtmp.mstate & TERRAIN_FALLOUT_MASK) != 0)
+            gp.pending_terrain_effects = or64(gp.pending_terrain_effects, (mtmp.mstate & TERRAIN_FALLOUT_MASK));
+        /* set some monst fields to sane values when coming from a bones file */
+        if (ghostly) {
+            mtmp.movement = 0;
+        }
         if (mtmp.m_id == u.usteed_mid) {
             /* steed is kept on fmon list but off the map */
             u.usteed = mtmp;
             u.usteed_mid = 0;
         } else {
             if (mtmp.m_id == u.ustuck_mid) {
-                set_ustuck(mtmp);
-                u.ustuck_mid = 0;
+                set_ustuck(mtmp); /* set_ustuck clears u.ustuck_mid */
             }
             place_monster(mtmp, mtmp.mx, mtmp.my);
             if (mtmp.wormno)
@@ -1039,7 +1111,6 @@ export function getlev(nhfp, pid, lev) { /* void */
             if (hides_under(mtmp.data) && mtmp.mundetected)
                 hideunder(mtmp);
         }
-
         /* regenerate monsters while on another level */
         if (!u.uz.dlevel || program_state.restoring == REST_LEVELS)
             continue;
@@ -1053,6 +1124,9 @@ export function getlev(nhfp, pid, lev) { /* void */
                                   : peace_minded(mtmp.data));
             set_malign(mtmp);
         } else if (elapsed > 0) {
+            /* restmon() based hunger on now; account for time away */
+            if (has_edog(mtmp))
+                EDOG(mtmp).hungrytime -= elapsed;
             mon_catchup_elapsed_time(mtmp, elapsed);
         }
         /* update shape-changers in case protection against
@@ -1143,16 +1217,24 @@ export function getlev(nhfp, pid, lev) { /* void */
 
     if (ghostly)
         clear_id_mapping();
-    program_state.in_getlev = FALSE;
 
+    if (ghostly)
+        ga.articulo_mortis = 0;
+    level_status.loading = 0, level_status.ready = 1;
     program_state.in_getlev = FALSE;
     } finally { stack_pop($frame); }
 }
 
-export function rest_adjust_levelflags() { /* void */
+export function rest_adjust_levelflags(elapsed, ghostly) { /* void */
     /* adjust timestamps */
-    relative_time_to_moves(ref_of(svl.level.flags, "stasis_until"));
+    if (!ghostly) {
+        relative_time_to_moves(ref_of(svl.level.flags, "stasis_until"));
+        svl.level.flags.stasis_until -= elapsed;
+    } else {
+        bones_time_adjust(ref_of(svl.level.flags, "stasis_until"));
+    }
 }
+
 export function moves_to_relative_time(timestamp) { /* void */
     let prevts = timestamp[0];
 
@@ -1165,33 +1247,81 @@ export function relative_time_to_moves(timestamp) { /* void */
     timestamp[0] = svm.moves + prevts;
 }
 
+export function bones_time_adjust(timestamp) { /* void */
+    let prevts = timestamp[0];
+
+    /* svl.level.flags.stasis_until was already converted to relative offset
+     * from ga.articulo_mortis on bones save */
+    timestamp[0] = svm.moves + prevts;
+}
+
 /* "name-role-race-gend-algn" occurs very early in a save file; sometimes we
    want the whole thing, other times just "name" (for svp.plname[]) */
 export function get_plname_from_file(
     nhfp,
     outbuf,
-    name_only) { /* void */ /* True: just name; False: name-role-race-gend-algn */
+    bufsz,
+    name_only) { /* int */ /* True: just name; False: name-role-race-gend-algn */
     const $frame = stack_frame(); try {
-    let plbuf = stack_array(char, PL_NSIZ_PLUS);
+    let plbuf = stack_array(char, PL_NSIZ_PLUS), cp;
     let pltmpsiz = stack_var(int, 0);
 
     chars[plbuf + 0] = ord('\0');
 
+    if (bufsz != PL_NSIZ_PLUS)
+        return -1;
     sfi_int(nhfp, pltmpsiz, _("plname-size"));
-    /* pltmpsiz should now be PL_NSIZ_PLUS */
+    /* pltmpsiz should now be PL_NSIZ_PLUS; verify */
+    if (pltmpsiz[0] > PL_NSIZ_PLUS || pltmpsiz[0] <= 0)
+        return -2;
     Sfi_char(nhfp, plbuf, _("plname"), pltmpsiz[0]);
     /* plbuf[PL_NSIZ_PLUS-2] should be '\0';
        plbuf[PL_NSIZ_PLUS-1] should be '-' or 'X' or 'D' */
+    chars[plbuf + (PL_NSIZ_PLUS - 2)] = ord('\0');
+    cp = plbuf + (PL_NSIZ_PLUS - 1);
+    if (!(chars[cp] == ord('-') || chars[cp] == ord('X') || chars[cp] == ord('D')))
+        return -3;
     /* "-race-role-gend-algn" is already present except that it has been
        hidden by replacing the initial dash with NUL; if we want that
        information, replace the NUL with a dash */
-    if (!name_only)
-        chars[eos(plbuf)] = ord('-');
+    if (!name_only) {
+        cp = eos(plbuf);
+        if (cp == plbuf + (PL_NSIZ_PLUS - 2))
+            return -4;
+        chars[cp] = ord('-');
+    }
     /* not simple strcpy(); playmode is in the last slot and could (probably
        will) be preceded by NULs */
-    memcpy(outbuf, plbuf, PL_NSIZ_PLUS);
-    return;
+    if (pltmpsiz[0] > int(bufsz) || pltmpsiz[0] < 0)
+        pltmpsiz[0] = int(bufsz);
+    memcpy(outbuf, plbuf, unsigned(pltmpsiz[0]));
+    return 0;
     } finally { stack_pop($frame); }
+}
+
+ export function plnabort(errcode) { /* void */
+    let plfunc = _("get_plname_from_file()");
+
+    switch (errcode) {
+    case -1:
+        panic(_("%s caller failed to provide PL_NSIZ_PLUS buffer"),
+              plfunc);
+        break;
+    case -2:
+        panic(_("%s invalid plname size read"),
+              plfunc);
+        break;
+    case -3:
+        panic(_("%s unexpected trailing plname indicator read"),
+              plfunc);
+        break;
+    case -4:
+        panic(_("%s badly-formed plname read"),
+              plfunc);
+        break;
+    }
+    /* this should never happen */
+    panic(_("unspecified error to plnabort"));
 }
 
 /* restore Plane of Water's air bubbles and Plane of Air's clouds */
@@ -1441,12 +1571,16 @@ import { discover, wizard } from "./flag.h.macros.js";
 import { BUFSZ, COLNO, FALSE, PL_NSIZ_PLUS, ROWNO, TRUE, xint8 } from "./global.h.js";
 import {
     CONVERTING, DEFUNCT_MONSTER, FREEING, NHF_BONESFILE, REST_CURRENT_LEVEL, REST_GSTATE,
+    NHDATELEN,
     REST_LEVELS, TRICKED, UNCONVERTING, WRITING, struct_gamelog_line,
 } from "./hack.h.js";
 import { pline1, wiz1_level } from "./hack.h.macros.js";
+import { Snprintf } from "./hacklib.h.macros.js";
 import { debugpline1 } from "./lint.h.macros.js";
 import { EBONES, EDOG, EGD, EMIN, EPRI, ESHK, MGIVENNAME } from "./mextra.h.macros.js";
+import { has_edog } from "./mextra.h.macros.js";
 import { hides_under, is_unicorn, monsndx } from "./mondata.h.macros.js";
+import { MON_MIGRATING, MON_PARKED, TERRAIN_FALLOUT_MASK } from "./monst.h.js";
 import { MON_NOWEP, ismnum, newmonst } from "./monst.h.macros.js";
 import { NON_PM, NUMMONS } from "./monsters.h.js";
 import { OBJ_FREE } from "./obj.h.js";
@@ -1482,6 +1616,7 @@ import { Upolyd } from "./you.h.macros.js";
 import { char, int, ord, sizeof, ulong, unsigned } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { shl64 } from "../rt/int64.js";
+import { and64, or64, shr64 } from "../rt/int64.js";
 import { assert, free, getuid, memcpy, sprintf, strcpy } from "../rt/libc.js";
 import { init_list, stack_array, stack_struct, stack_var } from "../rt/locals.js";
 import { _ } from "../rt/strings.js";
@@ -1496,9 +1631,11 @@ import { max_rank_sz } from "./botl.js";
 import { getnow, time_from_yyyymmddhhmmss } from "./calendar.js";
 import {
     cg, flags, gb, gc, gd, ge, gf, gh, gi, gm, gn, go, gs, gu, gv, gy, iflags, program_state, svc,
+    ga, gp, level_status, level_status_init,
     svd, svk, svl, svm, svn, svo, svp, svq, svr, svs, svu, svw, u, urealtime,
 } from "./decl.js";
 import { docrt, nul_glyphinfo, reglyph_darkroom, reset_glyphmap } from "./display.js";
+import { save_currentstate } from "./do.js";
 import { new_mgivenname, new_oname } from "./do_name.js";
 import { mon_catchup_elapsed_time, newedog } from "./dog.js";
 import {
@@ -1534,7 +1671,7 @@ import { rest_regions } from "./region.js";
 import { rnd } from "./rnd.js";
 import { role_init } from "./role.js";
 import { restore_oracles } from "./rumors.js";
-import { savelev, savestateinlock } from "./save.js";
+import { savelev } from "./save.js";
 import { sfi_int, sfi_long, sfi_ulong, sfi_unsigned, sfi_xint8 } from "./sfbase.js";
 import { bufon, restoreinfo } from "./sfstruct.js";
 import { restshk, set_residency } from "./shk.js";

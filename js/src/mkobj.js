@@ -1,4 +1,4 @@
-/* NetHack 5.0	mkobj.c	$NHDT-Date: 1764044196 2025/11/24 20:16:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.326 $ */
+/* $NHDT-Header: NetHack 5.0 mkobj.c 2026/08/18_14:24:35 NetHack-5.0:1.338 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Derek S. Ray, 2015. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -1402,7 +1402,7 @@ export function shrink_glob(
             shrink = FALSE, gone = FALSE, updinv = FALSE;
     let contnr = (obj.where == OBJ_CONTAINED) ? obj.v.v_ocontainer : null,
                topcontnr = null;
-    let old_top_owt = 0;
+    let old_top_owt = 0, old_owt = obj.owt;
 
     if (!obj.globby) {
         impossible(_("shrink_glob for non-glob [%d: %s]?"),
@@ -1431,12 +1431,23 @@ export function shrink_glob(
             obj.owt = 0; /* not required; accurately reflects obj's state */
             shrinking_glob_gone(obj);
         } else {
-            /* shrank but not gone; reduce remaining weight */
+            /* shrank but not gone; reduce remaining weight
+               and food-content (if needed) */
             obj.owt -= unsigned(delta);
             /* when contained, update container's weight (recursively if
                nested); won't be in a container carried by hero (since
                catching up for lost time never applies in that situation)
                but might be in one on floor or one carried by a monster */
+            if (old_owt && obj.oeaten) {
+                let percent_reduction = unsigned(100 - Math.trunc(unsigned(Math.imul(obj.owt, 100)) / old_owt)),
+                         oeaten_reduction;
+
+                /* reduce remaining nutrition by same percentage */
+                oeaten_reduction = Math.trunc(unsigned(unsigned(Math.imul(percent_reduction, obj.oeaten)) + 50) / 100);
+
+                if (oeaten_reduction <= obj.oeaten)
+                    obj.oeaten -= oeaten_reduction;
+            }
             if (contnr)
                 container_weight(contnr);
             /* resume regular shrinking */
@@ -1564,6 +1575,8 @@ export function shrink_glob(
 /* a glob has shrunk away to nothing; handle owornmask, then delete glob */
 function shrinking_glob_gone(obj) { /* void */
     let owhere = obj.where;
+
+    /* obfree() should take care of eating_glob() food fixups */
 
     if (owhere == OBJ_INVENT) {
         if (obj.owornmask) {
@@ -2173,7 +2186,10 @@ export function place_object(otmp, x, y) { /* void */
     assert(x >= 0 && x < COLNO && y >= 0 && y < ROWNO);
     otmp2 = svl.level.objects[x][y];
 
-    obj_no_longer_held(otmp);
+    /* objects being read back in from a level file were already on the
+       floor, so don't give a fixed crysknife another chance to revert */
+    if (!program_state.in_getlev)
+        obj_no_longer_held(otmp);
     if (otmp.otyp == BOULDER) {
         if (!otmp2 || otmp2.otyp != BOULDER)
             block_point(x, y); /* vision */
@@ -2200,7 +2216,7 @@ export function place_object(otmp, x, y) { /* void */
     otmp.where = OBJ_FLOOR;
 
     /* if placed outside of shop, no_charge is no longer applicable */
-    if (otmp.no_charge && !costly_spot(x, y)
+    if (level_status.shkready && otmp.no_charge && !costly_spot(x, y)
         && !costly_adjacent(find_objowner(otmp, x, y), x, y))
         otmp.no_charge = 0;
 
@@ -2603,6 +2619,8 @@ export function dealloc_obj(obj) { /* void */
         gt.thrownobj = null;
     if (obj == gk.kickedobj)
         gk.kickedobj = null;
+    if (obj == gc.current_wand)
+        gc.current_wand = null;
     if (obj == svc.context.tin.tin) {
         svc.context.tin.tin = null;
         svc.context.tin.o_id = 0;
@@ -3721,6 +3739,7 @@ import { isok } from "./cmd.js";
 import { is_ice, is_pool, is_pool_or_lava } from "./dbridge.js";
 import {
     cg, flags, gb, gc, gi, gk, gm, go, gt, gu, gz, hands_obj, iflags, program_state, svb, svc, svl,
+    level_status,
     svm, u,
 } from "./decl.js";
 import { newsym } from "./display.js";

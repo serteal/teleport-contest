@@ -35,10 +35,9 @@ export function DIR_RIGHT2(dir) { return ((dir + 2) % N_DIRS); }
 export function DIR_CLAMP(dir) { return ((dir + N_DIRS) % N_DIRS); }
 
 /* operations of the various saveXXXchn & co. routines */
-
-/* operations of the various saveXXXchn & co. routines */
 export function update_file(nhfp) { return (nhfp.mode & (COUNTING | WRITING)); }
 export function release_data(nhfp) { return (nhfp.mode & FREEING); }
+export function freeing_only(nhfp) { return +(nhfp.mode == FREEING); }
 
 /* pline (et al) for a single string argument (suppress compiler warning) */
 export function pline1(cstr) { return pline(_("%s"), cstr); }

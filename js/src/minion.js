@@ -1,4 +1,4 @@
-/* NetHack 5.0	minion.c	$NHDT-Date: 1762727599 2025/11/09 14:33:19 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.81 $ */
+/* $NHDT-Header: NetHack 5.0 minion.c 2026/06/20_22:26:43 NetHack-5.0:1.90 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2008. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -287,7 +287,8 @@ export function demon_talk(mtmp) { /* int */
             pline(_("%s says, \"Good hunting, %s.\""), Amonnam(mtmp),
                   flags.female ? _("Sister") : _("Brother"));
         else if (canseemon(mtmp))
-            pline(_("%s says something."), Amonnam(mtmp));
+            pline(_("%s %s something."), Amonnam(mtmp),
+                  says());
         if (!tele_restrict(mtmp))
             rloc(mtmp, RLOC_MSG);
         return 1;
@@ -594,6 +595,7 @@ import { align_gname } from "./pray.js";
 import { mk_roamer } from "./priest.js";
 import { d, rn2, rnd } from "./rnd.js";
 import { money2mon } from "./shk.js";
+import { says } from "./shk.js";
 import { mpickobj } from "./steal.js";
 import { enexto, rloc, tele_restrict } from "./teleport.js";
 import { select_hwep } from "./weapon.js";

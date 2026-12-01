@@ -1,7 +1,8 @@
 // host/snapshot.js - rewind a game to the last command boundary.
 //
-// Interactive play (browser, playability check) takes a snapshot at the top
-// of every moveloop_core() iteration; a new key restores it and runs again
+// Interactive play (browser, playability check) and the Phase II session
+// (phase2/session.js) take a snapshot at the top of every moveloop_core()
+// iteration; a new key restores it and runs again
 // with the key appended, so keys typed earlier in an unfinished command are
 // consumed again (the game is fully synchronous: no async code, no replay
 // from the start).  What a snapshot holds:
@@ -15,8 +16,8 @@
 import * as rtHeap from "../rt/heap.js";
 
 export class MachineSnapshot {
-  constructor() {
-    this.bytes = new Uint8Array(0);
+  constructor(bytes) { // bytes: a byte array to reuse (a closed Phase II session's)
+    this.bytes = bytes?.fill(0) ?? new Uint8Array(0);
     this.top = 0;
     this.taken = false;
   }
@@ -27,6 +28,8 @@ export class MachineSnapshot {
     const top = clib.sbrk(0) >>> 0;
     if (this.bytes.length < top) this.bytes = new Uint8Array(top + (top >>> 3) + (1 << 20));
     this.bytes.set(clib.HEAPU8.subarray(0, top));
+    // zero past the top, as memory is: phase2/session.js compares whole pages of snapshots
+    if (this.top > top) this.bytes.fill(0, top, this.top);
     this.top = top;
     machine.vfs.mark();
     this.rt = typeof rtHeap.rt_state_save === "function" ? rtHeap.rt_state_save() : null;

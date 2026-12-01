@@ -25,7 +25,7 @@ const portSources = [
 
 /** The core C sources listed by HACKCSRC in sys/unix/Makefile.src. */
 export function extractHackSources(makefileText) {
-  const match = makefileText.match(/HACKCSRC\s*=\s*([\s\S]*?)\n\s*# all operating-system-dependent/);
+  const match = makefileText.match(/HACKCSRC\s*\??=\s*([\s\S]*?)\n\s*# all operating-system-dependent/);
   if (!match) throw new Error("Could not locate HACKCSRC in Makefile.src");
   return match[1]
     .replace(/\\/g, " ")

@@ -1,4 +1,4 @@
-/* NetHack 5.0	sp_lev.c	$NHDT-Date: 1737610109 2025/01/22 21:28:29 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.373 $ */
+/* $NHDT-Header: NetHack 5.0 sp_lev.c 2026/10/18_12:54:26 NetHack-5.0:1.391 $ */
 /*      Copyright (c) 1989 by Jean-Christophe Collet */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -65,7 +65,7 @@ export function match_maptyps(typ, levltyp) { /* boolean */
 export function mapfrag_fromstr(str) { /* struct mapfragment * */
     let mf = view_of(struct_mapfragment, addr_of(alloc(sizeof(struct_mapfragment))));
 
-    let tmps;
+    let tmps, src, dst;
 
     mf.data = dupstr(str);
 
@@ -86,6 +86,23 @@ export function mapfrag_fromstr(str) { /* struct mapfragment * */
         tmps = s1;
         mf.hei++;
     }
+    /* pad short rows with spaces so mapfrag_get() can find every row
+       at y * (wid + 1) */
+    tmps = mf.data;
+    dst = mf.data =
+        addr_of(alloc(unsigned((mf.hei * (mf.wid + 1) + 1))));
+    for (src = tmps; chars[src]; ) {
+        let s1 = strchr(src, ord('\n'));
+        let len = s1 ? (s1 - src) : int(strlen(src));
+
+        memcpy(dst, src, unsigned(len));
+        memset(dst + len, ord(' '), unsigned(mf.wid - len));
+        dst += mf.wid;
+        chars[dst++] = ord('\n');
+        src += len + (s1 ? 1 : 0);
+    }
+    chars[dst] = ord('\0');
+    free(tmps);
     return mf;
 }
 
@@ -1786,7 +1803,8 @@ function create_monster(m, croom) { /* void */
                         && m_bad_boulder_spot(x[0], y[0])) {
                         let retrylimit = 10;
 
-                        remove_monster(x[0], y[0]);
+                        if (x[0] >= 0)
+                            remove_monster(x[0], y[0]);
                         do {
                             x[0] = m.x;
                             y[0] = m.y;
@@ -2085,12 +2103,14 @@ function create_object(o, croom) { /* struct obj * */
     }
     /* container */
     if (o.containment & SP_OBJ_CONTAINER) {
+        /* gw.whitelist_shk |= 1; */
         delete_contents(otmp);
         if (container_idx[0] < MAX_CONTAINMENT) {
             container_obj[container_idx[0]] = otmp;
             container_idx[0]++;
         } else
             impossible(_("create_object: too deeply nested containers."));
+        /* gw.whitelist_shk &= ~1; */
     }
 
     /* Medusa level special case: statues are petrified monsters, so they
@@ -2846,7 +2866,7 @@ function find_montype(
     let i, mgend = stack_var(int, NEUTRAL);
 
     i = name_to_monplus(s, null, mgend);
-    if (i >= LOW_PM && i < NUMMONS) {
+    if (i >= LOW_PM && i < NUMMONS + ext_num_monsters) {
         if (is_male(mons[i]) || is_female(mons[i]))
             mgend[0] = is_female(mons[i]) ? FEMALE : MALE;
         else
@@ -3190,7 +3210,7 @@ function find_objtype(L, s, oclass) { /* int */
         }
 
         /* find by object name */
-        for (i = 0; i < NUM_OBJECTS; i++) {
+        for (i = 0; i < NUM_OBJECTS + ext_num_objects; i++) {
             objname = OBJ_NAME(objects[i]);
             if ((!class_ || class_ == objects[i].oc_class)
                 && objname && !strcmpi(s, objname))
@@ -3352,6 +3372,7 @@ export function lspo_object(L) { /* int */
         let nonpmobj = FALSE;
         let i;
         let montype = get_table_str_opt(L, _("montype"), 0);
+        let lflags = 0;
 
         if (montype) {
             if ((tmpobj.id == TIN && (!strncmpi((montype), _(("spinach")), -1)
@@ -3369,11 +3390,18 @@ export function lspo_object(L) { /* int */
                              G_NOGEN | G_IGNORE);
             } else {
                 for (i = LOW_PM; i < NUMMONS; i++)
-                    if (!strcmpi(mons[i].pmnames[NEUTRAL], montype)
-                        || (mons[i].pmnames[MALE] != 0
-                            && !strcmpi(mons[i].pmnames[MALE], montype))
-                        || (mons[i].pmnames[FEMALE] != 0
-                            && !strcmpi(mons[i].pmnames[FEMALE], montype))) {
+                    if (!strcmpi(mons[i].pmnames[NEUTRAL], montype)) {
+                        pm = mons[i];
+                        tmpobj.spe = 0;
+                        break;
+                    } else if (mons[i].pmnames[MALE] != 0
+                               && !strcmpi(mons[i].pmnames[MALE], montype)) {
+                        lflags |= CORPSTAT_MALE;
+                        pm = mons[i];
+                        break;
+                    } else if (mons[i].pmnames[FEMALE] != 0
+                               && !strcmpi(mons[i].pmnames[FEMALE], montype)) {
+                        lflags |= CORPSTAT_FEMALE;
                         pm = mons[i];
                         break;
                     }
@@ -3384,16 +3412,16 @@ export function lspo_object(L) { /* int */
             else if (!nonpmobj)
                 nhl_error(L, _("Unknown montype"));
         }
-        if (tmpobj.id == STATUE || tmpobj.id == CORPSE) {
-            let lflags = 0;
-
+        if (tmpobj.id == STATUE || tmpobj.id == FIGURINE
+            || tmpobj.id == CORPSE) {
             if (get_table_boolean_opt(L, _("historic"), 0))
                 lflags |= CORPSTAT_HISTORIC;
             if (get_table_boolean_opt(L, _("male"), 0))
                 lflags |= CORPSTAT_MALE;
             if (get_table_boolean_opt(L, _("female"), 0))
                 lflags |= CORPSTAT_FEMALE;
-            tmpobj.spe = lflags;
+            if (lflags != 0)
+                tmpobj.spe = lflags;
         } else if (tmpobj.id == EGG) {
             tmpobj.spe = get_table_boolean_opt(L, _("laid_by_you"), 0) ? 1 : 0;
         } else if (!nonpmobj) { /* tmpobj.spe is already set for nonpmobj */

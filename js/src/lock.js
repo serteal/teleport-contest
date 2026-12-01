@@ -1,4 +1,4 @@
-/* NetHack 5.0	lock.c	$NHDT-Date: 1741793439 2025/03/12 07:30:39 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.145 $ */
+/* $NHDT-Header: NetHack 5.0 lock.c 2026/11/02_21:05:17 NetHack-5.0:1.155 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2011. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -51,6 +51,7 @@ function lock_action() { /* const char * */
 
 /* try to open/close a lock */
 function picklock() { /* int */
+    ext_door_rm(gx.xlock.door, _("lock")); /* door_message site (API.md §3), js/ext/host.js: the door being worked on; a box (no door) clears it */
     if (gx.xlock.box) {
         if (gx.xlock.box.where != OBJ_FLOOR
             || gx.xlock.box.ox != u.ux || gx.xlock.box.oy != u.uy) {
@@ -105,7 +106,7 @@ function picklock() { /* int */
                 alreadyunlocked = +!(gx.xlock.door.flags & D_LOCKED);
             } else {
                 gx.xlock.box.otrapped = 0;
-                gx.xlock.box.tknown = 0;
+                gx.xlock.box.tknown = 1; /* known not trapped */
                 what = (gx.xlock.box.otyp == CHEST) ? _("chest") : _("box");
                 alreadyunlocked = +!gx.xlock.box.olocked;
             }
@@ -152,6 +153,7 @@ export function breakchestlock(box, destroyit) { /* void */
         box.olocked = 0;
         box.obroken = 1;
         box.lknown = 1;
+        ext_object_used(box, _("broken")); /* extension hook object_used broken (API.md §3), js/ext/host.js; module boxes only, answer ignored */
     } else { /* #force has destroyed this box (at <u.ux,u.uy>) */
         let otmp;
         let shkp = (chars[u.ushops] && costly_spot(u.ux, u.uy))
@@ -229,7 +231,8 @@ function forcelock() { /* int */
     /* breakchestlock() might destroy xlock.box; if so, xlock context will
        be cleared (delobj -> obfree -> maybe_reset_pick); but it might not,
        so explicitly clear that manually */
-    breakchestlock(gx.xlock.box, (+(!gx.xlock.picktyp && !rn2(3))));
+    breakchestlock(gx.xlock.box, (+(!gx.xlock.picktyp && !rn2(3)
+                                            && !ext_artifact_box(gx.xlock.box)))); /* content.artifacts (API.md §2), js/ext/host.js: 1 for a module artifact */
     reset_pick(); /* lock-picking context is no longer valid */
 
     return 0;
@@ -453,10 +456,9 @@ export function pick_lock(
                 } else if (autounlock
                           && (flags.autounlock & AUTOUNLOCK_APPLY_KEY) != 0) {
                     c = ord('q');
-                    if (pick != dummypick) {
-                        sprintf(qbuf, _("Unlock it with %s?"), yname(pick));
-                        c = ynq(qbuf);
-                    }
+                    if (pick != dummypick)
+                        c = yn_function(safe_qbuf(qbuf, _("Unlock it with "), _("?"), pick,
+                                          yname, ysimple_name, _("that")), ynqchars, ord("q"), TRUE);
                     if (c != ord('y'))
                         return PICKLOCK_DID_NOTHING;
                 } else {
@@ -488,6 +490,8 @@ export function pick_lock(
                     /* note: for !autounlock, apply already did touch check */
                     return PICKLOCK_DID_SOMETHING;
                 }
+                if (!ext_pick_lock(pick, otmp, cc.x, cc.y)) /* extension hook pick_lock (API.md §3), js/ext/host.js; 0 refuses the attempt (no time), 1 goes on */
+                    return PICKLOCK_DID_NOTHING;
                 switch (picktyp) {
                 case CREDIT_CARD:
                     ch = ACURR(A_DEX) + 20 * Role_if(PM_ROGUE);
@@ -527,6 +531,7 @@ export function pick_lock(
         }
 
         door = levl()[cc.x][cc.y];
+        ext_door_site(cc.x, cc.y, _("lock")); /* door_message site (API.md §3), js/ext/host.js; no answer */
         mtmp = m_at(cc.x, cc.y);
         if (mtmp && canseemon(mtmp) && M_AP_TYPE(mtmp) != M_AP_FURNITURE
             && M_AP_TYPE(mtmp) != M_AP_OBJECT) {
@@ -588,9 +593,16 @@ export function pick_lock(
                 return PICKLOCK_LEARNED_SOMETHING;
             }
 
-            sprintf(qbuf, _("%s it%s%s?"), (door.flags & D_LOCKED) ? _("Unlock") : _("Lock"), autounlock ? _(" with ") : _(""), autounlock ? yname(pick) : _(""))
-
+            if (autounlock) {
+                sprintf(qbuf, _("%s it with "), (door.flags & D_LOCKED) ? _("Unlock") : _("Lock"))
 ;
+                /* a long key name gets shortened to fit */
+                safe_qbuf(qbuf, qbuf, _("?"), pick, yname, ysimple_name,
+                                 _("that"));
+            } else {
+                sprintf(qbuf, _("%s it?"), (door.flags & D_LOCKED) ? _("Unlock") : _("Lock"))
+;
+            }
             c = ynq(qbuf);
             if (c != ord('y'))
                 return PICKLOCK_DID_NOTHING;
@@ -599,6 +611,9 @@ export function pick_lock(
             if (autounlock && !touch_artifact(pick, gy.youmonst))
                 return PICKLOCK_DID_SOMETHING;
 
+            if (!ext_pick_lock(pick != dummypick ? pick : null, /* extension hook pick_lock (API.md §3), js/ext/host.js; 0 refuses (no time) */
+                               null, cc.x, cc.y))
+                return PICKLOCK_DID_NOTHING;
             switch (picktyp) {
             case CREDIT_CARD:
                 ch = 2 * ACURR(A_DEX) + 20 * Role_if(PM_ROGUE);
@@ -707,6 +722,7 @@ export function doforce() { /* int */
             else
                 You(_("start bashing it with %s."), yname(uwep));
             gx.xlock.box = otmp;
+            gx.xlock.door = null;
             gx.xlock.chance = objects[uwep.otyp].oc_wldam * 2;
             gx.xlock.picktyp = picktyp;
             gx.xlock.magic_key = FALSE;
@@ -788,6 +804,7 @@ export function doopen_indir(x, y) { /* int */
         res = ECMD_TIME;
 
     door = levl()[cc.x][cc.y];
+    ext_door_site(cc.x, cc.y, _("open")); /* door_message site (API.md §3), js/ext/host.js; no answer */
     portcullis = +(is_drawbridge_wall(cc.x, cc.y) >= 0);
     /* this used to be 'if (Blind)' but using a key skips that so we do too */
     {
@@ -937,6 +954,7 @@ export function doclose() { /* int */
 
     x = u.ux + u.dx;
     y = u.uy + u.dy;
+    ext_door_site(x, y, _("close")); /* door_message site (API.md §3), js/ext/host.js; marked even off the map */
     if (u_at(x, y) && !Passes_walls()) {
         You(_("are in the way!"));
         return ECMD_TIME;
@@ -1060,6 +1078,8 @@ export function boxlock(obj, otmp) { /* boolean */ /* obj *is* a box */
    returns true if something happened */
 export function doorlock(otmp, x, y) { /* boolean */
     let door = levl()[x][y];
+
+    ext_door_site(x, y, _("magic")); /* door_message site (API.md §3), js/ext/host.js; no answer */
     let res = TRUE;
     let loudness = 0;
     let msg = 0;
@@ -1319,6 +1339,9 @@ import { char, ord, sizeof_string } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop } from "../rt/heap.js";
 import { sprintf, strcat } from "../rt/libc.js";
 import { init_string, stack_array, stack_struct, static_array } from "../rt/locals.js";
+import {
+    ext_artifact_box, ext_door_rm, ext_door_site, ext_object_used, ext_pick_lock,
+} from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { ptr_to, struct_assign } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";

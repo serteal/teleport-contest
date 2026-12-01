@@ -1,4 +1,4 @@
-/* NetHack 5.0	do.c	$NHDT-Date: 1774269965 2026/03/23 04:46:05 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.404 $ */
+/* $NHDT-Header: NetHack 5.0 do.c 2026/10/17_14:49:13 NetHack-5.0:1.416 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Derek S. Ray, 2015. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -1256,6 +1256,8 @@ export function doup() { /* int */
     }
 
     if (!stway || (stway && !stway.up)) {
+        if (!ext_hero_climb(u.ux, u.uy)) /* extension hook hero_climb (API.md §3), js/ext/host.js; 0 spends the turn instead of the refusal, 1 refuses */
+            return ECMD_TIME;
         You_cant(_("go up here."));
         return ECMD_OK;
     }
@@ -1318,12 +1320,19 @@ function currentlevel_rewrite() { /* NHFILE * */
 export function save_currentstate() { /* void */
     let nhfp;
 
+    if (!program_state.something_worth_saving
+        || program_state.in_self_recover
+        || program_state.in_checkpoint)
+        return;
+
     program_state.in_checkpoint++;
     if (flags.ins_chkpt) {
         /* write out just-attained level, with pets and everything */
         nhfp = currentlevel_rewrite();
-        if (!nhfp)
+        if (!nhfp) {
+            program_state.in_checkpoint--;
             return;
+        }
         if (nhfp.structlevel)
             bufon(nhfp.fd);
         nhfp.mode = WRITING;
@@ -1528,6 +1537,8 @@ export function goto_level(
         nhl_pcall_handle(view_of(struct_lua_State, gl.luacore), 1, 0, _("goto_level"), NHLpa_panic);
         lua_settop(view_of(struct_lua_State, gl.luacore), 0);
     }
+
+    ext_level_leave(); /* extension hook level_leave (API.md §3), js/ext/host.js; every listener runs, no answer */
 
     /* tethered movement makes level change while trapped feasible */
     if (u.utrap && u.utraptype == TT_BURIEDBALL)
@@ -1931,6 +1942,7 @@ export function goto_level(
     }
 
     pickup(1);
+    ext_level_travel(new_); /* extension hook level_travel (API.md §3), js/ext/host.js; every listener runs, no answer */
     return;
     } finally { stack_pop($frame); }
 }
@@ -2012,6 +2024,7 @@ export function deferred_goto() { /* void */
         goto_level(dest, +!!(typmask & UTOTYPE_ATSTAIRS),
                    +!!(typmask & UTOTYPE_FALLING),
                    +!!(typmask & UTOTYPE_PORTAL));
+        ext_transfer_landing(); /* api.transfer's at square (API.md §5), js/ext/api.js transferLanding(): the hero is moved there; no answer */
         if (typmask & UTOTYPE_RMPORTAL) { /* remove portal */
             let t = t_at(u.ux, u.uy);
 
@@ -2105,6 +2118,7 @@ export function revive_corpse(corpse) { /* boolean */
                     pline(_("%s disappears%s!"), The(cname), effect);
                 }
             }
+            maybe_set_terrain_effects(mtmp, null);
             break;
 
         case OBJ_MINVENT: /* probably a nymph's */
@@ -2497,6 +2511,9 @@ import { or64 } from "../rt/int64.js";
 import { free, memset, sprintf, strchr, strcmp, strcpy } from "../rt/libc.js";
 import { stack_array, stack_struct, stack_var, static_array } from "../rt/locals.js";
 import { lua_getglobal, lua_pushstring, lua_settop } from "../rt/lua.js";
+import {
+    ext_hero_climb, ext_level_leave, ext_level_travel, ext_transfer_landing,
+} from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, ptr_add, ptr_to, record_or_opaque, ref_of, struct_assign, view_of,
@@ -2559,6 +2576,7 @@ import {
 } from "./mkobj.js";
 import {
     healmon, iter_mons, kill_genocided_monsters, m_in_air, m_into_limbo, mnexto, mondied, newcham,
+    maybe_set_terrain_effects,
     set_ustuck, wake_nearto, zombie_form,
 } from "./mon.js";
 import { locomotion, olfaction, sticks } from "./mondata.js";

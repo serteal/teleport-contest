@@ -1,4 +1,4 @@
-export default String.raw`-- NetHack bigroom bigrm-13.lua	$NHDT-Date: 1652196024 2022/05/10 15:20:24 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.0 $
+export default String.raw`
 --	Copyright (c) 2026 by Pasi Kallinen
 -- NetHack may be freely redistributed.  See license for details.
 --

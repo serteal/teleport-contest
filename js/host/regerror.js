@@ -1,9 +1,8 @@
 // host/regerror.js - regerror() with the messages of the reference C library.
 //
 // NetHack shows regerror() text when a menucolor or message-type pattern
-// in the options does not compile.  The texts below are those of FreeBSD's
-// lib/libc/regex/regerror.c (BSD licence, Henry Spencer's regex package).
-// Codes 1-13 are also musl's; 14-18 only come from host/regex.js.
+// in the options does not compile.  The texts below are those of GNU libc.
+// Codes 1-13 are also musl's; 14-16 are GNU's own.
 
 // <regex.h> error codes (1-13 have the same values in musl, the linked C library)
 export const REG_NOMATCH = 1;
@@ -19,32 +18,28 @@ export const REG_BADBR = 10;
 export const REG_ERANGE = 11;
 export const REG_ESPACE = 12;
 export const REG_BADRPT = 13;
-// codes beyond musl's <regex.h> (host/regex.js returns REG_EMPTY and REG_BADMAX)
-export const REG_EMPTY = 14;
-export const REG_ASSERT = 15;
-export const REG_INVARG = 16;
-export const REG_ILLSEQ = 17;
-export const REG_BADMAX = 18;
+// codes beyond musl's <regex.h> (host/regex.js returns REG_ESIZE)
+export const REG_EEND = 14;
+export const REG_ESIZE = 15;
+export const REG_ERPAREN = 16;
 
 const MESSAGES = new Map([
-  [REG_NOMATCH, "regexec() failed to match"],
-  [REG_BADPAT, "invalid regular expression"],
-  [REG_ECOLLATE, "invalid collating element"],
-  [REG_ECTYPE, "invalid character class"],
-  [REG_EESCAPE, "trailing backslash (\\)"],
-  [REG_ESUBREG, "invalid backreference number"],
-  [REG_EBRACK, "brackets ([ ]) not balanced"],
-  [REG_EPAREN, "parentheses not balanced"],
-  [REG_EBRACE, "braces not balanced"],
-  [REG_BADBR, "invalid repetition count(s)"],
-  [REG_ERANGE, "invalid character range"],
-  [REG_ESPACE, "out of memory"],
-  [REG_BADRPT, "repetition-operator operand invalid"],
-  [REG_EMPTY, "empty (sub)expression"],
-  [REG_ASSERT, "\"can't happen\" -- you found a bug"],
-  [REG_INVARG, "invalid argument to regex routine"],
-  [REG_ILLSEQ, "illegal byte sequence"],
-  [REG_BADMAX, "maximum repetition exceeds 255"],
+  [REG_NOMATCH, "No match"],
+  [REG_BADPAT, "Invalid regular expression"],
+  [REG_ECOLLATE, "Invalid collation character"],
+  [REG_ECTYPE, "Invalid character class name"],
+  [REG_EESCAPE, "Trailing backslash"],
+  [REG_ESUBREG, "Invalid back reference"],
+  [REG_EBRACK, "Unmatched [, [^, [:, [., or [="],
+  [REG_EPAREN, "Unmatched ( or \\("],
+  [REG_EBRACE, "Unmatched \\{"],
+  [REG_BADBR, "Invalid content of \\{\\}"],
+  [REG_ERANGE, "Invalid range end"],
+  [REG_ESPACE, "Memory exhausted"],
+  [REG_BADRPT, "Invalid preceding regular expression"],
+  [REG_EEND, "Premature end of regular expression"],
+  [REG_ESIZE, "Regular expression too big"],
+  [REG_ERPAREN, "Unmatched ) or \\)"],
 ]);
 
 /** The message for an error code. */

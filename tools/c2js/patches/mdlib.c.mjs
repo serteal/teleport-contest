@@ -7,15 +7,11 @@ export default {
   file: "src/mdlib.c",
   patches: [
     {
-      why: "#version lists terminfo, compression, stack traces and crash reports, not the ANSI terminal.",
+      why: "#version lists terminfo, stack traces, crash reports and /dev/urandom (the judge's Linux build), not the ANSI terminal.",
       edits: [
         {
           find: "#ifdef ANSI_DEFAULT\n    \"ANSI default terminal\",",
           replace: "#if defined(ANSI_DEFAULT) && !defined(NHJS_PORT)\n    \"ANSI default terminal\",",
-        },
-        {
-          find: "#ifdef COMPRESS\n    \"data file compression\",",
-          replace: "#if defined(COMPRESS) || defined(NHJS_PORT)\n    \"data file compression\",",
         },
         {
           find: String.raw`#ifdef DEV_RANDOM
@@ -23,7 +19,7 @@ export default {
     "strong PRNG seed from " DEV_RANDOM,
 #else`,
           replace: String.raw`#if defined(NHJS_PORT)
-    "strong PRNG seed from /dev/random",
+    "strong PRNG seed from /dev/urandom",
 #elif defined(DEV_RANDOM)
     /* include which specific one */
     "strong PRNG seed from " DEV_RANDOM,

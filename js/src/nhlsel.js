@@ -1,4 +1,4 @@
-/* NetHack 5.0	nhlua.c	$NHDT-Date: 1769840272 2026/01/30 22:17:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.69 $ */
+/* $NHDT-Header: NetHack 5.0 nhlsel.c 2026/06/20_22:26:43 NetHack-5.0:1.73 $ */
 /*      Copyright (c) 2018 by Pasi Kallinen */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -39,7 +39,7 @@ function l_selection_push_new(L) { /* struct selectionvar * */
     lua_setmetatable(L, -2);
 
     struct_assign(sel, tmp);
-    sel.map = dupstr(tmp.map);
+    sel.map = selection_dupmap(tmp);
     selection_free(tmp, TRUE);
 
     return sel;
@@ -53,7 +53,7 @@ export function l_selection_push_copy(L, tmp) { /* void */
     lua_setmetatable(L, -2);
 
     struct_assign(sel, tmp);
-    sel.map = dupstr(tmp.map);
+    sel.map = selection_dupmap(tmp);
 }
 
 /* local sel = selection.new(); */
@@ -73,7 +73,7 @@ function l_selection_clone(L) { /* int */
     if (tmp.map)
         free(tmp.map);
     struct_assign(tmp, sel);
-    tmp.map = dupstr(sel.map);
+    tmp.map = selection_dupmap(sel);
     return 1;
 }
 
@@ -994,6 +994,7 @@ import { rect_bounds } from "./rect.js";
 import {
     selection_clear, selection_do_ellipse, selection_do_gradient, selection_do_grow,
     selection_do_line, selection_do_randline, selection_filter_mapchar, selection_filter_percent,
+    selection_dupmap,
     selection_floodfill, selection_free, selection_from_mkroom, selection_getbounds,
     selection_getpoint, selection_new, selection_not, selection_recalc_bounds, selection_rndcoord,
     selection_setpoint, selection_size_description,

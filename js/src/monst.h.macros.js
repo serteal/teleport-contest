@@ -17,6 +17,10 @@ export function MON_NOWEP(mon) { return (mon.mw = null); }
 
 /* dead monsters stay on the fmon list until dmonsfree() at end of turn */
 export function DEADMONSTER(mon) { return +(mon.mhp < 1); }
+/* vault guards intentionally remain on the fmon list at 0,0 until
+   the temporary corridor is dealt with */
+export function PARKEDMONSTER(mon) { return (mon.isgd && mon.mx == 0 ? 1 : 0); }
+/* eventually, we'll be able to use (((mon)->mstate & MON_PARKED) != 0) */
 
 export function is_vampshifter(mon) { return +(mon.cham == PM_VAMPIRE || mon.cham == PM_VAMPIRE_LEADER
      || mon.cham == PM_VLAD_THE_IMPALER); }
@@ -54,7 +58,7 @@ export function helpless(mon) { return (mon.msleeping || !mon.mcanmove ? 1 : 0);
 
 export function mon_perma_blind(mon) { return +(!mon.mcansee && !mon.mblinded); }
 
-export function mon_offmap(mon) { return +(mon.mstate != MON_FLOOR); }
+export function mon_offmap(mon) { return +((mon.mstate & MON_OFF_MAP_BITS) != 0); }
 
 /* Get the maximum difficulty monsters that can currently be generated,
    given the current level difficulty and the hero's level. */
@@ -86,7 +90,9 @@ import { A_LAWFUL } from "./align.h.js";
 import { ART_TROLLSBANE } from "./artilist.h.js";
 import { S_TROLL, S_hcdoor, S_ndoor, S_tree, S_vcdoor } from "./defsym.h.js";
 import { is_minion, is_vampire } from "./mondata.h.macros.js";
-import { MON_FLOOR, M_AP_FURNITURE, M_AP_OBJECT, M_AP_TYPMASK, struct_monst } from "./monst.h.js";
+import {
+    MON_OFF_MAP_BITS, M_AP_FURNITURE, M_AP_OBJECT, M_AP_TYPMASK, struct_monst,
+} from "./monst.h.js";
 import {
     LOW_PM, NUMMONS, PM_ORACLE, PM_VAMPIRE, PM_VAMPIRE_LEADER, PM_VLAD_THE_IMPALER,
 } from "./monsters.h.js";

@@ -1,4 +1,4 @@
-/* NetHack 5.0	teleport.c	$NHDT-Date: 1769342601 2026/01/25 04:03:21 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.239 $ */
+/* $NHDT-Header: NetHack 5.0 teleport.c 2026/06/20_16:31:09 NetHack-5.0:1.250 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2011. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -1027,6 +1027,7 @@ export function level_tele() { /* void */
     }
     $goto_random_levtport: for (;;) { switch ($goto) { default: case "random_levtport": if (!$goto && ((Teleport_control() && !Stunned()) || wizard())) {
         var trycnt = 0;
+        var protolev;
 
         strcpy(qbuf, _("To what level do you want to teleport?"));
         do {
@@ -1055,7 +1056,12 @@ export function level_tele() { /* void */
             } else if (!strcmp(buf, _("\x1b"))) { /* cancelled */
                 return;
             }
-            case "levTport_menu": if ($goto || (wizard() && !strcmp(buf, _("?")))) {
+            case "levTport_menu": if (!$goto && (wizard() && (protolev = find_level_substr(buf)) != null)) {
+                newlevel.dnum = protolev.dlevel.dnum;
+                newlevel.dlevel = protolev.dlevel.dlevel;
+                newlev = depth(u.uz);
+                force_dest = TRUE;
+            } else if ($goto || (wizard() && !strcmp(buf, _("?")))) {
                 switch ($goto) { default:
 
  case "levTport_menu": $goto = null;
@@ -2190,6 +2196,7 @@ import { migrate_to_level } from "./dog.js";
 import {
     In_W_tower, In_hell, In_mines, In_quest, Is_botlevel, On_W_tower_level, assign_level, depth,
     dunlevs_in_dungeon, find_hell, get_level, ledger_no, lev_by_name, on_level, print_dungeon,
+    find_level_substr,
     single_level_branch, surface, u_on_newpos,
 } from "./dungeon.js";
 import { morehungry } from "./eat.js";

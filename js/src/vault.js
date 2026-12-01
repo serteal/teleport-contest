@@ -1,4 +1,4 @@
-/* NetHack 5.0	vault.c	$NHDT-Date: 1737622664 2025/01/23 00:57:44 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.113 $ */
+/* $NHDT-Header: NetHack 5.0 vault.c 2026/06/20_16:31:12 NetHack-5.0:1.125 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2011. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -120,6 +120,7 @@ function restfakecorr(grd) { /* void */
     /* it seems you left the corridor - let the guard disappear */
     if (clear_fcorr(grd, FALSE)) {
         grd.isgd = 0; /* dmonsfree() should delete this mon */
+        grd.mstate = and64(grd.mstate, ~MON_PARKED);
         mongone(grd);
     }
 }
@@ -134,8 +135,11 @@ function parkguard(grd) { /* void */
         remove_monster(grd.mx, grd.my);
         newsym(grd.mx, grd.my);
     }
-    if (m_at(0, 0) != grd)
+    if (m_at(0, 0) != grd) {
+        grd.mstate = and64(grd.mstate, ~TERRAIN_FALLOUT_MASK);
+        grd.mstate = or64(grd.mstate, MON_PARKED);
         place_monster(grd, 0, 0);
+    }
     /* [grd->mx,my just got set to 0,0 by place_monster(), so this
        just sets EGD(grd)->ogx,ogy to 0,0 too; is that what we want?] */
     EGD(grd).ogx = grd.mx;
@@ -941,7 +945,7 @@ export function gd_move(grd) { /* int */
                 gd_letknow(grd);
                 return -1;
             } else {
-                if (!Deaf()) {
+                if (!Deaf() && mdistu(grd) <= 10*10) {
                        ;
                     verbalize(_("Well, begone."));
                 }
@@ -1236,6 +1240,7 @@ import {
     ARTICLE_A, MM_EGD, MM_NOMSG, RLOC_ERR, RLOC_MSG, RLOC_NOMSG, VAULT_GUARD_TIME,
 } from "./hack.h.js";
 import { distu } from "./hack.h.macros.js";
+import { mdistu } from "./hack.h.macros.js";
 import { showdebug } from "./lint.h.macros.js";
 import { FCSIZ, GD_DESTROYGOLD, GD_EATGOLD, struct_egd } from "./mextra.h.js";
 import { EGD } from "./mextra.h.macros.js";
@@ -1243,6 +1248,7 @@ import { ROOMOFFSET, VAULT } from "./mkroom.h.js";
 import { is_silent } from "./mondata.h.macros.js";
 import { FEMALE, MALE } from "./monflag.h.js";
 import { M_AP_OBJECT, NEED_HTH_WEAPON } from "./monst.h.js";
+import { MON_PARKED, TERRAIN_FALLOUT_MASK } from "./monst.h.js";
 import { DEADMONSTER, MON_WEP, U_AP_TYPE } from "./monst.h.macros.js";
 import { PM_CROESUS, PM_GUARD } from "./monsters.h.js";
 import { Has_contents, carried } from "./obj.h.macros.js";
@@ -1261,6 +1267,7 @@ import { Upolyd, mhe, noit_mhis, u_at } from "./you.h.macros.js";
 import { Blind, Deaf, Punished, Strangled } from "./youprop.h.macros.js";
 import { char, int, ord, schar, sizeof, uchar } from "../rt/ctypes.js";
 import { chars, stack_frame, stack_pop, uchars } from "../rt/heap.js";
+import { and64, or64 } from "../rt/int64.js";
 import { abs, free, memset, sprintf, strlen } from "../rt/libc.js";
 import { stack_array, stack_struct, stack_var } from "../rt/locals.js";
 import { _ } from "../rt/strings.js";

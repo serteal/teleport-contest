@@ -93,35 +93,31 @@ export function ask_about_panic_save() { /* void */
     }
 }
 
-/* regerror() with the messages of Henry Spencer's regex package (BSD
-   licence), lib/libc/regex/regerror.c.  Codes 1-13 are those of the
-   port's <regex.h>; 14-18 are the package's own. */
+/* regerror() with the messages of the reference C library (GNU libc).
+   Codes 1-13 are those of the port's <regex.h>; 14-16 are GNU's own (the
+   port's regcomp, js/host/regex.js, returns 15). */
 export function nhjs_regerror(errcode, preg, errbuf,
               errbuf_size) { /* size_t */
     const struct___anon1 = struct("nhjs_regerror.struct___anon1", {
         code: int,
         explain: ptr_to(char),
     }); let rerrs = static_array("nhjs_regerror.rerrs", struct___anon1, null, [
-        { code: REG_NOMATCH, explain: _("regexec() failed to match") },
-        { code: REG_BADPAT, explain: _("invalid regular expression") },
-        { code: REG_ECOLLATE, explain: _("invalid collating element") },
-        { code: REG_ECTYPE, explain: _("invalid character class") },
-        { code: REG_EESCAPE, explain: _("trailing backslash (\\)") },
-        { code: REG_ESUBREG, explain: _("invalid backreference number") },
-        { code: REG_EBRACK, explain: _("brackets ([ ]) not balanced") },
-        { code: REG_EPAREN, explain: _("parentheses not balanced") },
-        { code: REG_EBRACE, explain: _("braces not balanced") },
-        { code: REG_BADBR, explain: _("invalid repetition count(s)") },
-        { code: REG_ERANGE, explain: _("invalid character range") },
-        { code: REG_ESPACE, explain: _("out of memory") },
-        { code: REG_BADRPT, explain: _("repetition-operator operand invalid") },
-        /* codes beyond <regex.h>; the port's regcomp (js/host/regex.js)
-           returns 14 and 18 */
-        { code: 14, explain: _("empty (sub)expression") },             /* REG_EMPTY */
-        { code: 15, explain: _("\"can't happen\" -- you found a bug") }, /* REG_ASSERT */
-        { code: 16, explain: _("invalid argument to regex routine") }, /* REG_INVARG */
-        { code: 17, explain: _("illegal byte sequence") },             /* REG_ILLSEQ */
-        { code: 18, explain: _("maximum repetition exceeds 255") },    /* REG_BADMAX */
+        { code: REG_NOMATCH, explain: _("No match") },
+        { code: REG_BADPAT, explain: _("Invalid regular expression") },
+        { code: REG_ECOLLATE, explain: _("Invalid collation character") },
+        { code: REG_ECTYPE, explain: _("Invalid character class name") },
+        { code: REG_EESCAPE, explain: _("Trailing backslash") },
+        { code: REG_ESUBREG, explain: _("Invalid back reference") },
+        { code: REG_EBRACK, explain: _("Unmatched [, [^, [:, [., or [=") },
+        { code: REG_EPAREN, explain: _("Unmatched ( or \\(") },
+        { code: REG_EBRACE, explain: _("Unmatched \\{") },
+        { code: REG_BADBR, explain: _("Invalid content of \\{\\}") },
+        { code: REG_ERANGE, explain: _("Invalid range end") },
+        { code: REG_ESPACE, explain: _("Memory exhausted") },
+        { code: REG_BADRPT, explain: _("Invalid preceding regular expression") },
+        { code: 14, explain: _("Premature end of regular expression") }, /* REG_EEND */
+        { code: 15, explain: _("Regular expression too big") },          /* REG_ESIZE */
+        { code: 16, explain: _("Unmatched ) or \\)") },                  /* REG_ERPAREN */
     ]);
     let s = _("*** unknown regexp error code ***");
     let i, len;

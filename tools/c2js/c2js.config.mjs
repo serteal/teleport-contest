@@ -2,7 +2,7 @@
 //
 // Environment variables (unset or empty means "use the default"):
 //   NHJS_CACHE    cache root holding the prepared source tree (default <repo>/.cache/c2js)
-//   NHJS_LUA_DIR  a lua-5.4.8 source tree to use instead of `make fetch-lua`
+//   NHJS_LUA_DIR  a lua-5.4.8 source tree to use instead of downloading it
 //
 // `node tools/c2js/build-engine.mjs --print-config` shows the effective values.
 
@@ -23,7 +23,11 @@ export const patchDir = join(projectRoot, "nethack-c/patches");
 export const cacheRoot = resolve(envValue("NHJS_CACHE") ?? join(projectRoot, ".cache/c2js"));
 export const preparedSourceDir = join(cacheRoot, "nethack-port");
 
-// nethack-c/patches, applied in this order before the port patches (tools/c2js/patches)
+// nethack-c/patches, applied in this order before the port patches (tools/c2js/patches).
+// 008-portable-argument-order is left out: it fixes the order in which C evaluates the PRNG-
+// consuming arguments of 14 calls, and JS evaluates arguments left to right already, so the
+// emitted calls draw in the recorder's order as written; its apple joke is the one the port
+// compiles anyway (no MACOS).
 export const nethackPatches = [
   "001-deterministic-runtime.patch",
   "002-deterministic-qsort.patch",
@@ -31,6 +35,9 @@ export const nethackPatches = [
   "004-rng-log-lua-context.patch",
   "005-rng-display-logging.patch",
   "006-nomux-capture.patch",
+  "007-phase2-visible-deviations.patch",
+  "009-port-name.patch",
+  "010-fmt-ptr-placeholder.patch",
 ];
 
 // modules the emitted game must not import (tools/check-submission.mjs)

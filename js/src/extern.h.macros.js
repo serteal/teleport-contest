@@ -1,4 +1,4 @@
-/* NetHack 5.0	extern.h	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.1523 $ */
+/* $NHDT-Header: NetHack 5.0 extern.h 2026/10/17_14:49:13 NetHack-5.0:1.1583 $ */
 /* Copyright (c) Steve Creps, 1988.                               */
 /* NetHack may be freely redistributed.  See license for details. */
 
@@ -140,6 +140,8 @@ extern struct obj *realloc_obj(struct obj *, int, genericptr_t, int,
 
 /* ### earlyarg.c ### */
 
+/* profession, race, align, gender */
+
 /* ### eat.c ### */
 
 /* ### end.c ### */
@@ -268,7 +270,9 @@ extern void free_olong(struct obj *);
 
 /* ### {cpp,pmatch,posix}regex.c ### */
 
-/* ### consoletty.c ### */
+/* ### consoletty.c  ### */
+
+/* body in consoletty.c and mhmain.c */
 
 /* ### o_init.c ### */
 
@@ -373,6 +377,8 @@ export const nethack_exit = exit;
 /* extern void reset_restpref(void); */
 /* extern void set_restpref(const char *); */
 /* extern void set_savepref(const char *); */
+
+/* ### revision.c ### */
 
 /* ### rip.c ### */
 
@@ -530,6 +536,10 @@ export const nethack_exit = exit;
 /* tests !obj */
 
 /* ### unixmain.c, windsys.c ### */
+
+/* The JavaScript extension host (API.md): the ext_* entry points listed in js/ext/loader.js
+   (EXT_NATIVE: a game without modules), implemented in js/ext/host.js; the
+   type tables (ext_like_*, ext_num_*), ext_*_like, ext_is_box, ext_artilist and ext_artiexist are C */
 
 /*extern.h*/
 

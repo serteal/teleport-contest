@@ -3,7 +3,7 @@
 //
 //   const machine = createMachine(options);
 //   await machine.load(() => import("./entry.js"));   // the game's modules, once
-//   machine.newGame({ datetime })                      // per game: reset, clock, file system
+//   machine.newGame({ datetime, tzOffset })            // per game: reset, clock, file system
 //
 // Layout of the one ArrayBuffer (js/vendor/clib-lua.js, `clib.layout`):
 //   [0, nullGuard)            never written (NULL)
@@ -34,6 +34,7 @@ import * as rtHeap from "../rt/heap.js";
 import * as rtFn from "../rt/fnptr.js";
 import { addr_of } from "../rt/struct.js";
 import { literal_text } from "../rt/strings.js";
+import { EXT_ENTRY_POINTS, EXT_NATIVE, EXT_STRUCT_RESULTS } from "../ext/loader.js";
 
 /**
  * options:
@@ -48,6 +49,7 @@ export function createMachine(options = {}) {
 
   // the host callbacks of the game's C driver (sys/c2js/nhjs_tty_api.c) and the installer of
   // the game data files (js/dat), bound to the running game: m.current, set by host/game.js
+  // or phase2/session.js (whose hooks alone have `history` and `resume`)
   m.current = null;
   const game = () => {
     if (!m.current) throw new Error("boot: no game is running");
@@ -58,7 +60,16 @@ export function createMachine(options = {}) {
   host.nhjs_js_capture = (anim, seq, animId, cx, cy, screen) =>
     game().capture(anim, seq, animId, cx, cy, typeof screen === "string" ? screen : clib.readString(screen));
   host.nhjs_js_boundary = (where) => game().boundary(where);
+  host.nhjs_js_history = (what, count) => game().history?.(what, count); // #undo, #redo, # cancelled
+  host.nhjs_js_resume = (id, vars, key) => game().resume?.(id, vars, key) ?? 0; // a loop top: 1 resumed later
   host.nhjs_install_data_files = () => game().installData();
+  // the ext_* entry points: the extension host of the running game (js/ext/host.js); a game
+  // without one plays native (EXT_NATIVE); undefined becomes 0, or NULL for a struct result
+  for (const name of EXT_ENTRY_POINTS) {
+    const native = typeof EXT_NATIVE[name] === "function" ? EXT_NATIVE[name] : () => EXT_NATIVE[name];
+    const none = EXT_STRUCT_RESULTS.has(name) ? null : 0;
+    host[name] = (...args) => (game().ext ? game().ext[name](...args) : native(...args)) ?? none;
+  }
   const lookup = libcDispatch(clib, host);
   rtHeap.machine.libc = Object.assign((name, args) => lookup(name)(args), { lookup });
 
@@ -71,10 +82,10 @@ export function createMachine(options = {}) {
   };
 
   /** Reset to the pristine state and set up one game: a fresh file system and the session's clock. Returns the Vfs. */
-  m.newGame = ({ datetime }) => {
+  m.newGame = ({ datetime, tzOffset }) => {
     if (!m.pristine) throw new Error("boot: load() the game first");
     restorePristine(clib, m.pristine);
-    m.clock = T.clocksFor(datetime);
+    m.clock = T.clocksFor(datetime, tzOffset);
     m.vfs = new Vfs({ now: m.clock.now });
     m.signals.clear();
     return m.vfs;

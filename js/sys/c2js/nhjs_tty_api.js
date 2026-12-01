@@ -14,7 +14,7 @@
  *   - main() hands the game loop over to nhjs_session_run() when it
  *     reaches moveloop(); from then on moveloop_core() is called from
  *     here, and nhjs_js_boundary() is called at the top of every
- *     iteration (and once before moveloop_preamble()).  These are the
+ *     iteration (and once before moveloop_start()).  These are the
  *     points from which a snapshot of the heap and filesystem can be
  *     resumed by simply calling nhjs_session_run() again.
  *
@@ -150,9 +150,9 @@ export function nhjs_install_data() { /* void */
 }
 
 export function nhjs_install_files() { /* void */
-    let sysconf = init_string(static_array("nhjs_install_files.sysconf", char, sizeof_string("WIZARDS=*\n" + "EXPLORERS=*\n" + "SHELLERS=*\n" + "MAXPLAYERS=10\n")), _("WIZARDS=*\n" +
+    let sysconf = init_string(static_array("nhjs_install_files.sysconf", char, sizeof_string("WIZARDS=*\n" + "EXPLORERS=*\n" + "GENERICUSERS=play player game games nethack nethacker ec2-user\n" + "MAXPLAYERS=10\n")), _("WIZARDS=*\n" +
                                   "EXPLORERS=*\n" +
-                                  "SHELLERS=*\n" +
+                                  "GENERICUSERS=play player game games nethack nethacker ec2-user\n" +
                                   "MAXPLAYERS=10\n"), true);
 
     mkdir(_("/save"), 0o777);
@@ -194,15 +194,19 @@ export function nhjs_session_run() { /* int */
     }
     if (nhjs_phase[0] == NHJS_ENTERED) {
         nhjs_js_boundary(0);
-        moveloop_preamble(nhjs_resuming[0]);
-        if (!nhjs_resuming[0])
-            maybe_do_tutorial();
+        moveloop_start(nhjs_resuming[0]);
         nhjs_phase[0] = NHJS_LOOP;
     }
     for (;;)
         moveloop_core();
     /*NOTREACHED*/
     return 1; } break; } catch ($e) { $jv = setjmp_caught($e, $jb); $goto = "setjmp"; continue $goto_setjmp; } }
+}
+
+/* the top of an iteration of loop `id`, whose state is in vars[]: 1 when the
+   host has moved the game on to a later iteration (js/phase2/loop-resume.js) */
+export function nhjs_loop_top(id, vars) { /* int */
+    return nhjs_js_resume(id, vars, nhjs_key_index[0]);
 }
 
 export function nhjs_key_position() { /* int */
@@ -215,6 +219,45 @@ export function nhjs_started() { /* int */
 
 export function nhjs_rng_log_path() { /* const char * */
     return _(NHJS_RNG_LOG_PATH);
+}
+
+const nhjs_extcmd_count = static_var("nhjs_extcmd_count", int); /* N of the last "#undo N" or "#redo N" */
+
+/* "undo N" or "redo N" (one space, then decimal digits worth at least 1;
+   the name in any case, as extcmds_match() finds it): cut the count off
+   buf, keeping it for nhjs_history_command() */
+export function nhjs_cut_extcmd_count(buf) { /* void */
+    let p = buf + 4;
+    let n = 0;
+
+    if ((strncmpi(buf, _("undo "), 5) && strncmpi(buf, _("redo "), 5)) || !chars[p + 1])
+        return;
+    while (chars[++p]) {
+        if (chars[p] < ord('0') || chars[p] > ord('9'))
+            return;
+        if (n < 1000000) /* more than any history holds: no overflow */
+            n = n * 10 + (chars[p] - ord('0'));
+    }
+    if (n < 1)
+        return; /* "#undo 0" is an unknown command */
+    chars[buf + 4] = ord('\0');
+    nhjs_extcmd_count[0] = n;
+}
+
+/* #undo (what 1) or #redo (what 2): the JS host undoes or redoes N moves
+   once the game is back at the command prompt, N being the count cut off
+   by nhjs_cut_extcmd_count(), 1 for none, or 0 (nothing) with the undo
+   option off */
+export function nhjs_history_command(what) { /* void */
+    let n = nhjs_extcmd_count[0];
+
+    nhjs_extcmd_count[0] = 0;
+    nhjs_js_history(what, !iflags.undo ? 0 : n ? n : 1);
+}
+
+/* the # prompt or the extmenu menu cancelled: no move */
+export function nhjs_extcmd_cancelled() { /* void */
+    nhjs_js_history(0, 0);
 }
 
 /* tgetch(): the next input byte, verbatim */
@@ -382,13 +425,15 @@ import {
 } from "../../rt/locals.js";
 import {
     nhjs_install_data_files, nhjs_js_boundary, nhjs_js_capture, nhjs_js_key,
+    nhjs_js_history, nhjs_js_resume,
 } from "../../rt/port.js";
 import { setjmp_caught } from "../../rt/setjmp.js";
 import { _ } from "../../rt/strings.js";
 import { addr_of, array_of, ptr_to, ref_of } from "../../rt/struct.js";
-import { maybe_do_tutorial, moveloop_core, moveloop_preamble } from "../../src/allmain.js";
+import { moveloop_core, moveloop_start } from "../../src/allmain.js";
 import { gl, gt, iflags, program_state, svh, svp } from "../../src/decl.js";
 import { fqname, set_levelfile_name } from "../../src/files.js";
+import { strncmpi } from "../../src/hacklib.js";
 import { windowprocs } from "../../src/windows.js";
 import { error, regularize } from "./nhjs_host.js";
 import { nhjs_unix_main } from "../unix/unixmain.js";

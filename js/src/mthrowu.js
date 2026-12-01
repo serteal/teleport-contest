@@ -1,4 +1,4 @@
-/* NetHack 5.0	mthrowu.c	$NHDT-Date: 1737392015 2025/01/20 08:53:35 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.173 $ */
+/* $NHDT-Header: NetHack 5.0 mthrowu.c 2026/08/07_12:46:53 NetHack-5.0:1.195 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Pasi Kallinen, 2016. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -313,6 +313,8 @@ export function ohitmon(
     vis = cansee(gb.bhitpos.x, gb.bhitpos.y);
     if (vis)
         observe_object(otmp);
+    if (!ext_attack_monster(mtmp, _("projectile"), FALSE)) /* extension hook attack_monster (API.md §3), js/ext/host.js; 0: a module monster evades the missile: ohitmon() returns 0, a miss (it drops, or flies on with range left) */
+        return 0;
 
     tmp = 5 + find_mac(mtmp) + omon_adj(mtmp, otmp, FALSE);
     /* High level monsters will be more likely to hit */
@@ -507,7 +509,7 @@ function u_catch_thrown_obj(otmp) { /* boolean */
     let catch_chance = 100 - ACURR(A_DEX)
                        - ((Role_if(PM_MONK) || Role_if(PM_ROGUE)) ? 20 : 0);
 
-    if (!Blind() && !Confusion() && !Stunned() && !Fumbling()
+    if (!Blind() && !Confusion() && !Stunned() && !Fumbling() && !Unaware()
         && otmp.oclass != VENOM_CLASS
         && !nohands(gy.youmonst.data) && freehand()
         && calc_capacity(int(otmp.owt)) <= SLT_ENCUMBER && !rn2(catch_chance)) {
@@ -1541,6 +1543,7 @@ import { Role_if, Upolyd, mhim, mhis, u_at } from "./you.h.macros.js";
 import {
     Acid_resistance, Blind, BlindedTimeout, Confusion, Deaf, Fumbling, Hallucination, Hate_silver,
     Sleep_resistance, Stone_resistance, Stoned, Stunned, Underwater,
+    Unaware,
 } from "./youprop.h.macros.js";
 import { SIZE } from "../rt/cmacros.js";
 import { char, int, long, uchar, unsigned } from "../rt/ctypes.js";
@@ -1548,6 +1551,7 @@ import { stack_frame, stack_pop } from "../rt/heap.js";
 import { or64 } from "../rt/int64.js";
 import { abs, sprintf, strcat, strcpy } from "../rt/libc.js";
 import { stack_array, stack_var, static_array, static_var } from "../rt/locals.js";
+import { ext_attack_monster } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { ptr_to } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";

@@ -1,5 +1,5 @@
 export default String.raw`
-    NetHack version 5.0.0
+    NetHack version 5.0.1 [work-in-progress]
 
 Options compiled into this edition:
 
@@ -13,8 +13,8 @@ Options compiled into this edition:
     windowport with highlighting, suspend command, terminal capability
     library, timed wait for display effects, system configuration at
     run-time, show stack trace on error, launch browser to report issues,
-    save and bones files accepted from version 5.0.0 only, and basic NetHack
-    features.
+    save and bones files accepted from versions 5.0.0 through 5.0.1, and
+    basic NetHack features.
 
 Supported windowing system:
 

@@ -61,3 +61,15 @@ test("one import statement per module, wrapped at the width", () => {
   for (const l of lines) assert.ok(l.length <= IMPORT_WIDTH, l);
   assert.deepEqual(lines.slice(1, -1).join(" ").split(/,\s*/).filter(Boolean).map((x) => x.trim()), names);
 });
+
+test("an import statement keeps its baseline lines", () => {
+  const kept = ["a_1 a_2 a_3", "b_1 b_2", "c_1"];
+  const p = "./x.js";
+  // the same names: the baseline's statement
+  assert.equal(importStatement(["a_1", "a_2", "a_3", "b_1", "b_2", "c_1"], p, kept),
+    'import {\n    a_1, a_2, a_3,\n    b_1, b_2,\n    c_1,\n} from "./x.js";');
+  // a new name: a line of its own after its predecessor's line; a name gone drops out; a line
+  // whose names are all gone is dropped; a new first name goes before the first line
+  assert.equal(importStatement(["_0", "a_1", "a_3", "a_4", "c_1"], p, kept),
+    'import {\n    _0,\n    a_1, a_3,\n    a_4,\n    c_1,\n} from "./x.js";');
+});

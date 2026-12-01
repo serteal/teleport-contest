@@ -1,4 +1,4 @@
-/* NetHack 5.0	dungeon.c	$NHDT-Date: 1737343478 2025/01/19 19:24:38 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.228 $ */
+/* $NHDT-Header: NetHack 5.0 dungeon.c 2026/11/02_21:05:17 NetHack-5.0:1.243 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -217,6 +217,25 @@ export function find_level(s) { /* s_level * */
         if (!strcmpi(s, curr.proto))
             break;
     return curr;
+}
+
+/* like find_level, but match partial file proto name,
+   eg. finds quest levels easier */
+export function find_level_substr(s) { /* s_level * */
+    const $frame = stack_frame(); try {
+    let curr = null;
+
+    if ((curr = find_level(s)) != null) {
+        return curr;
+    } else {
+        let qbuf = stack_array(char, QBUFSZ);
+
+        Snprintf(qbuf, sizeof(array_of(char, QBUFSZ)), _("%s-%s"), gu.urole.filecode, s);
+        if ((curr = find_level(qbuf)) != null)
+            return curr;
+    }
+    return null;
+    } finally { stack_pop($frame); }
 }
 
 /* Find the branch that links the named dungeon. */
@@ -659,6 +678,11 @@ function init_dungeon_levels(
     nlevels = int(lua_tointeger(L, -1));
     pd.tmpdungeon[dngidx].levels = nlevels;
     lua_pop(L, 1);
+    /* bound the count before the fill loop writes
+       pd->tmplevel[pd->n_levs + f]; a post-loop check would let an
+       oversized dungeon.lua corrupt proto_dungeon first */
+    if (pd.n_levs + nlevels > LEV_LIMIT)
+        panic(_("init_dungeon: too many special levels"));
     for (f = 0; f < nlevels; f++) {
         lua_pushinteger(L, f + 1);
         lua_gettable(L, -2);
@@ -709,8 +733,6 @@ function init_dungeon_levels(
         lua_pop(L, 1);
     }
     pd.n_levs += nlevels;
-    if (pd.n_levs > LEV_LIMIT)
-        panic(_("init_dungeon: too many special levels"));
 }
 
 function init_dungeon_branches(
@@ -734,6 +756,10 @@ function init_dungeon_branches(
     nbranches = int(lua_tointeger(L, -1));
     pd.tmpdungeon[dngidx].branches = nbranches;
     lua_pop(L, 1);
+    /* same ordering rule as init_dungeon_levels(): bound the count
+       before the loop writes pd->tmpbranch[pd->n_brs + f] */
+    if (pd.n_brs + nbranches > BRANCH_LIMIT)
+        panic(_("init_dungeon: too many branches"));
     for (f = 0; f < nbranches; f++) {
         lua_pushinteger(L, f + 1);
         lua_gettable(L, -2);
@@ -773,8 +799,6 @@ function init_dungeon_branches(
         lua_pop(L, 1);
     }
     pd.n_brs += nbranches;
-    if (pd.n_brs > BRANCH_LIMIT)
-        panic(_("init_dungeon: too many branches"));
 }
 
 function init_dungeon_set_entry(pd, dngidx) { /* void */
@@ -900,11 +924,22 @@ function init_dungeon_dungeons(
     pd.tmpdungeon[dngidx].chance = dgn_chance;
     pd.tmpdungeon[dngidx].entry_lev = dgn_entry;
 
-    /* FIXME: these should have length checks */
+    if (Strlen(dgn_fill) >= sizeof_member(svd.dungeons[dngidx], "fill_lvl"))
+        panic(_("fill_lvl too long for dungeon %d"), dngidx);
     strcpy(svd.dungeons[dngidx].fill_lvl, dgn_fill);
+
+    if (Strlen(dgn_name) >= sizeof_member(svd.dungeons[dngidx], "dname"))
+        panic(_("dname too long for dungeon %d"), dngidx);
     strcpy(svd.dungeons[dngidx].dname, dgn_name);
+
+    if (Strlen(dgn_protoname) >= sizeof_member(svd.dungeons[dngidx], "proto"))
+        panic(_("proto too long for dungeon %d"), dngidx);
     strcpy(svd.dungeons[dngidx].proto, dgn_protoname);
+
+    if (Strlen(dgn_themerms) >= sizeof_member(svd.dungeons[dngidx], "themerms"))
+        panic(_("themerms too long for dungeon %d"), dngidx);
     strcpy(svd.dungeons[dngidx].themerms, dgn_themerms);
+
     /* FIXME: accept "none", convert that to '\0' */
     svd.dungeons[dngidx].boneid = chars[dgn_bonetag] ? chars[dgn_bonetag] : 0;
     free(dgn_fill);
@@ -2041,9 +2076,9 @@ export function print_dungeon(bymenu, rlev, rdgn) { /* schar */
             print_branch(win, i, last_level, slev.dlevel.dlevel, bymenu,
                          lchoices);
 
-            sprintf(buf, _("%c %s: %d"), chr_u_on_lvl(slev.dlevel), slev.proto, depth(slev.dlevel))
+            sprintf(buf, _("%c %s: %d"), chr_u_on_lvl(slev.dlevel), ext_level_name(slev.proto), depth(slev.dlevel))
 
-;
+; /* level.displayName (API.md §2), js/ext/host.js; proto without one */
             if ((Lassigned((svd.dungeon_topology.d_stronghold_level)) && on_level(slev.dlevel, (svd.dungeon_topology.d_stronghold_level))))
                 sprintf(eos(buf), _(" (tune %s)"), svt.tune);
             if (bymenu)
@@ -2311,6 +2346,18 @@ export function load_exclusions(nhfp) { /* void */
         Sfi_coordxy(nhfp, ref_of(ez, "hy"), _("exclusion-hy"));
         ez.next = sve.exclusion_zones;
         sve.exclusion_zones = ez;
+    }
+    /* the loop above prepends, reversing saved order; reverse once so
+       the restored chain matches the order that was written */
+    {
+        let zprev = null,
+                              zcur = sve.exclusion_zones, znxt;
+
+        while (zcur) {
+            znxt = zcur.next, zcur.next = zprev;
+            zprev = zcur, zcur = znxt;
+        }
+        sve.exclusion_zones = zprev;
     }
     } finally { stack_pop($frame); }
 }
@@ -2660,9 +2707,9 @@ function count_feat_lastseentyp(
          */
     case DOOR:
         if (Is_knox(u.uz)) {
-            let ty, tx = x - 4;
+            let ty;
 
-            /* Throne is four columns to left, either directly in
+            /* Throne is four columns away, either directly in
              * line or one row higher or lower, and doesn't have
              * to have been seen yet.
              *   ......|}}}.
@@ -2671,9 +2718,15 @@ function count_feat_lastseentyp(
              *   ......|}}}.
              * For 3.6.0 and earlier, it was always in direct line:
              * both throne and door on the lower of the two rows.
+             * knox.lua does not set "noflipx", so flip_level_rnd()
+             * mirrors this level on about half of all games and the
+             * throne is then four columns to the RIGHT of the
+             * entrance; checking only x-4 loses the annotation for
+             * the whole game.
              */
             for (ty = y - 1; ty <= y + 1; ++ty)
-                if (isok(tx, ty) && IS_THRONE(levl()[tx][ty].typ)) {
+                if ((isok(x - 4, ty) && IS_THRONE(levl()[x - 4][ty].typ))
+                    || (isok(x + 4, ty) && IS_THRONE(levl()[x + 4][ty].typ))) {
                     mptr.flags.ludios = 1;
                     break;
                 }
@@ -3145,7 +3198,7 @@ function print_mapseen(
         let slev;
 
         if ((slev = Is_special(mptr.lev)) != null)
-            sprintf(eos(buf), _(" [%s]"), slev.proto);
+            sprintf(eos(buf), _(" [%s]"), ext_level_name(slev.proto)); /* level.displayName (API.md §2), js/ext/host.js */
     }
     /* [perhaps print custom annotation on its own line when it's long] */
     if (mptr.custom)
@@ -3215,7 +3268,8 @@ function print_mapseen(
     if (mptr.flags.oracle) {
         sprintf(buf, _("%sOracle of Delphi."), _(PREFIX));
     } else if (In_sokoban(mptr.lev)) {
-        sprintf(buf, _("%s%s."), _(PREFIX), mptr.flags.sokosolved ? _("Solved") : _("Unsolved"))
+        sprintf(buf, _("%s%s."), _(PREFIX), ext_level_solved(mptr.lev.dnum, mptr.lev.dlevel, /* level.completionState (API.md §2), js/ext/host.js: true when its state is; sokosolved off the branch */
+                                 mptr.flags.sokosolved) ? _("Solved") : _("Unsolved"))
 ;
     } else if (mptr.flags.bigroom) {
         sprintf(buf, _("%sA very big room."), _(PREFIX));
@@ -3328,6 +3382,7 @@ import {
     struct_nhl_sandbox_info, xint16,
 } from "./global.h.js";
 import { strcmpi } from "./global.h.macros.js";
+import { Strlen } from "./global.h.macros.js";
 import { ASCENDED, ECMD_OK, ESCAPED, FOOT, MAXLINFO } from "./hack.h.js";
 import {
     astral_level, knox_level, medusa_level, mines_dnum, panic1, plur, quest_dnum, rn1, tower_dnum,
@@ -3386,6 +3441,7 @@ import {
     luaL_checkoption, lua_getfield, lua_getglobal, lua_gettable, lua_gettop, lua_len, lua_next,
     lua_pushinteger, lua_pushnil, lua_settop, lua_type,
 } from "../rt/lua.js";
+import { ext_level_name, ext_level_solved } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import {
     addr_of, array_of, elt, ptr_add, ptr_diff, ptr_to, ref_of, sizeof_member, struct, struct_assign,

@@ -1,4 +1,4 @@
-/* NetHack 5.0	muse.c	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.241 $ */
+/* $NHDT-Header: NetHack 5.0 muse.c 2026/06/20_22:26:43 NetHack-5.0:1.250 $ */
 /*      Copyright (C) 1990 by Ken Arromdee                         */
 /* NetHack may be freely redistributed.  See license for details.  */
 
@@ -1507,6 +1507,8 @@ function mbhitm(mtmp, otmp) { /* int */
     let reveal_invis = FALSE, learnit = FALSE,
             hits_you = +(mtmp == gy.youmonst);
 
+    if (!ext_attack_monster(mtmp, _("magic:wand"), FALSE)) /* extension hook attack_monster (API.md §3), js/ext/host.js; 0: a module monster evades */
+        return 0;
     if (!hits_you && otmp.otyp != WAN_UNDEAD_TURNING) {
         mtmp.msleeping = 0;
         if (mtmp.m_ap_type)
@@ -3167,6 +3169,7 @@ import { assert, sprintf, strcpy, strlen, strncpy } from "../rt/libc.js";
 import {
     init_string, stack_array, stack_struct, stack_var, static_array, static_var,
 } from "../rt/locals.js";
+import { ext_attack_monster } from "../rt/port.js";
 import { _ } from "../rt/strings.js";
 import { array_of, ptr_to, struct_assign } from "../rt/struct.js";
 import { stop_occupation } from "./allmain.js";

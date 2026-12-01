@@ -69,11 +69,11 @@ function staticAddr(key, size, align) {
       a = arena_alloc(Math.max(size, 1), align);
       uchars.fill(0, a, a + size);
       owned.set(a, null);
-      rt_journal(() => owned.delete(a));
+      rt_journal(() => owned.delete(a), () => owned.set(a, null));
     }
-    statics.set(key, a);
-    sizes.set(key, size);
-    rt_journal(() => { statics.delete(key); sizes.delete(key); });
+    const make = () => { statics.set(key, a); sizes.set(key, size); };
+    make();
+    rt_journal(() => { statics.delete(key); sizes.delete(key); }, make);
   }
   return a;
 }
@@ -116,7 +116,7 @@ export function init_owned(a, w) {
   w();
   setInit(a, w);
 }
-function setInit(a, w) { owned.set(a, w); rt_journal(() => { if (owned.has(a)) owned.set(a, null); }); }
+function setInit(a, w) { owned.set(a, w); rt_journal(() => { if (owned.has(a)) owned.set(a, null); }, () => owned.set(a, w)); }
 
 /**
  * What rt allocated and owns: [{ key, addr, size }] for every static and global it created, in
@@ -159,7 +159,7 @@ export function static_var(key, t, init) {
     setInit(a, w);
   }
   staticValues.set(key, r);
-  rt_journal(() => staticValues.delete(key));
+  rt_journal(() => staticValues.delete(key), () => staticValues.set(key, r));
   return r;
 }
 
@@ -178,14 +178,20 @@ export function static_array(key, t, n, init) {
     v = el && el.kind !== "record" && el.kind !== "array" && !(el.scalar && el.size === 1) ? cell_array(t, a, n) : decay(at, a);
     // rows of an array of scalar arrays are typed arrays over one buffer: rebuild them in place
     // (the outer Array keeps its identity) whenever the buffer changes
-    if (Array.isArray(v) && heapBoundRows(at)) boundStatics.push([v, at, a]);
+    if (Array.isArray(v) && heapBoundRows(at)) {
+      // undone and redone with the maps; a redo rebinds the rows first (memory may have grown
+      // since, with a new buffer)
+      const row = [v, at, a];
+      boundStatics.push(row);
+      rt_journal(() => boundStatics.pop(), () => { rebindRows(v, at, a); boundStatics.push(row); });
+    }
     if (init !== undefined && owned.has(a)) {
       const arr = v, w = () => fill(arr, init);
       w();
       setInit(a, w);
     }
     staticValues.set(key, v);
-    rt_journal(() => staticValues.delete(key));
+    rt_journal(() => staticValues.delete(key), () => staticValues.set(key, v));
   }
   return v;
 }
