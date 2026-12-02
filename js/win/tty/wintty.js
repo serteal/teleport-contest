@@ -998,12 +998,18 @@ function toggle_menu_attr(on, color, attr) { /* void */
 function process_menu_window(window, cw) { /* void */
     const $frame = stack_frame(); try {
     let $goto = null; var resp = stack_array(char, QBUFSZ), gacc = stack_array(char, QBUFSZ), gcnt = stack_array(int, 128), searchbuf = stack_array(char, BUFSZ + 2), tmpbuf = stack_array(char, BUFSZ);
+    var nhjs_loop = stack_array(int, 8), nhjs_count = stack_array(long, 1);
     var page_start, page_end, curr;
     var count;
     var n, attr_n, curr_page, page_lines, resp_len, previous_page_lines;
     var finished, counting, reset_count, show_obj_syms,
             only_if_no_headers = +((iflags.menuobjsyms & 4) != 0);
     var cp, rp, msave, morestr, really_morc;
+    /* resume point: iterations, whether the page is shown, curr_page,
+       page_lines, resp_len, previous_page_lines, counting, reset_count;
+       and count */
+    init_list(nhjs_loop, []);
+    init_list(nhjs_count, []);
 
     curr_page = page_lines = 0;
     page_start = page_end = null;
@@ -1058,6 +1064,20 @@ function process_menu_window(window, cw) { /* void */
 
     /* loop until finished */
     $out_group_accel: while (!finished) {
+        nhjs_loop[1] = page_start ? 1 : 0, nhjs_loop[2] = curr_page;
+        nhjs_loop[3] = page_lines, nhjs_loop[4] = resp_len;
+        nhjs_loop[5] = previous_page_lines, nhjs_loop[6] = counting;
+        nhjs_loop[7] = reset_count, nhjs_count[0] = count;
+        /* loop resume point 5 (js/phase2/loop-resume.js); a page shown is
+           cw->plist[curr_page] up to cw->plist[curr_page + 1] */
+        if (nhjs_loop_top(5, nhjs_loop)) {
+            curr_page = nhjs_loop[2], page_lines = nhjs_loop[3];
+            resp_len = nhjs_loop[4], previous_page_lines = nhjs_loop[5];
+            counting = nhjs_loop[6], reset_count = nhjs_loop[7];
+            count = nhjs_count[0];
+            page_start = nhjs_loop[1] ? cw.plist[curr_page] : null;
+            page_end = nhjs_loop[1] ? cw.plist[curr_page + 1] : null;
+        }
         do { if (program_state.done_hup) { morc = ord("\x1b"); return; } } while (0);
         if (reset_count) {
             counting = FALSE;
@@ -3862,6 +3882,7 @@ import {
     status_fieldfmt, status_vals, windowprocs,
 } from "../../src/windows.js";
 import { gettty, getwindowsz, setftty, settty } from "../../sys/c2js/nhjs_tty_api.js";
+import { nhjs_loop_top } from "../../sys/c2js/nhjs_tty_api.js";
 import { tty_get_ext_cmd, tty_getlin, xwaitforspace } from "./getline.js";
 import {
     backsp, cl_end, cl_eos, cmov, graph_off, graph_on, home, nocmov,

@@ -26,10 +26,12 @@ function hooked_tty_getlin(
     query,
     bufp,
     hook) { /* void */
+    const $frame = stack_frame(); try {
     let obufp = bufp;
     let c;
     let cw = wins[WIN_MESSAGE];
     let doprev = FALSE;
+    let nhjs_loop = init_list(stack_array(int, 3), []); /* resume point: iterations, bufp - obufp, doprev */
 
     if (ttyDisplay.toplin == TOPLINE_NEED_MORE && !(cw.flags & WIN_STOP))
         more();
@@ -51,6 +53,10 @@ function hooked_tty_getlin(
     chars[bufp] = ord('\0');
 
     for (;;) {
+        nhjs_loop[1] = (bufp - obufp), nhjs_loop[2] = doprev;
+        /* loop resume point 4 (js/phase2/loop-resume.js) */
+        if (nhjs_loop_top(4, nhjs_loop))
+            bufp = obufp + nhjs_loop[1], doprev = nhjs_loop[2];
         fflush(stdout);
         strcat(strcat(strcpy(gt.toplines, query), _(" ")), obufp);
         term_curs_set(1);
@@ -174,13 +180,17 @@ function hooked_tty_getlin(
            tty message history */
         chars[gt.toplines] = ord('\0');
     }
+    } finally { stack_pop($frame); }
 }
 
 export function xwaitforspace(s) { /* void */ /* chars allowed besides return */
+    const $frame = stack_frame(); try {
     let c, x = ttyDisplay ? ttyDisplay.dismiss_more : ord('\n');
+    let nhjs_loop = init_list(stack_array(int, 1), []); /* resume point: iterations */
 
     morc = 0;
-    while (
+    /* loop resume point 6 (js/phase2/loop-resume.js); no locals to restore */
+    while ((nhjs_loop_top(6, nhjs_loop), 1) &&
 
         !program_state.done_hup &&
 
@@ -202,6 +212,7 @@ export function xwaitforspace(s) { /* void */ /* chars allowed besides return */
             tty_nhbell();
         }
     }
+    } finally { stack_pop($frame); }
 }
 
 /*
@@ -295,6 +306,7 @@ import { global_scalar } from "../../rt/globals.js";
 import { chars, stack_frame, stack_pop } from "../../rt/heap.js";
 import { EOF, fflush, stdout, strcat, strchr, strcpy } from "../../rt/libc.js";
 import { stack_array, stack_var, static_var } from "../../rt/locals.js";
+import { init_list } from "../../rt/locals.js";
 import { _ } from "../../rt/strings.js";
 import { ptr_to } from "../../rt/struct.js";
 import {
@@ -303,7 +315,9 @@ import {
 import { gi, gt, iflags, program_state } from "../../src/decl.js";
 import { eos, mungspaces, visctrl } from "../../src/hacklib.js";
 import { custompline, pline } from "../../src/pline.js";
-import { nhjs_cut_extcmd_count, nhjs_extcmd_cancelled } from "../../sys/c2js/nhjs_tty_api.js";
+import {
+    nhjs_cut_extcmd_count, nhjs_extcmd_cancelled, nhjs_loop_top,
+} from "../../sys/c2js/nhjs_tty_api.js";
 import { term_curs_set, tty_nhbell } from "./termcap.js";
 import { addtopl, more, putsyms, tty_doprev_message } from "./topl.js";
 import { tty_clear_nhwindow, tty_nhgetch, wins } from "./wintty.js";

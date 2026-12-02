@@ -5,8 +5,8 @@
 // loop-resume.js (resume points), screen.js and rng.js (observations), js/ext/host.js
 // (extension modules) and js/livesnap (saves).  The C side of undo is in the emitted engine:
 // sys/c2js/nhjs_tty_api.js (nhjs_history_command(), nhjs_cut_extcmd_count(),
-// nhjs_loop_top()), the allmain.c (boundaries), getline.c, cmd.c, getpos.c, wizcmds.c and
-// insight.c patches.
+// nhjs_loop_top()), the allmain.c (boundaries), getline.c, cmd.c, getpos.c, wizcmds.c,
+// wintty.c and insight.c patches.
 //
 // How a key is played (step()):
 //   1. snapshot - `live` (host/snapshot.js) holds the game as it was at the last command
@@ -23,8 +23,9 @@
 //      follows the previous observation is reported (frames once key `newFrom` is reached,
 //      RNG log bytes past `rngFrom`).  At the first key not typed yet keyRead() answers -1,
 //      nhjs_tgetch() longjmps out of the game, and observe() reads the screen.
-//   A move that reads many keys in one loop (getpos()'s cursor) would replay every earlier
-//   iteration for each key: there loop-resume.js jumps to the latest iteration reached.
+//   A move that reads many keys in one loop (getpos()'s cursor, a line of text, a menu) would
+//   replay every earlier iteration for each key: there loop-resume.js jumps to the latest
+//   iteration reached.
 //
 // History (history.js holds keys and points; the session decides what a point holds).  The
 // first time the game's parse() reads a command's first key after a boundary, record() adds
@@ -85,8 +86,8 @@
 // Extension modules (js/ext): the extension host's state is part of every snapshot (`extra`)
 // and every point (`ext`), so undo rolls api.state back with the heap.  Enabling modules
 // imports their code asynchronously: the game stops with NeedImport and runs again once it
-// is imported (run()), which is why step() can return a Promise.  Loop resume points are off
-// in a session configured with modules.
+// is imported (run()), which is why step() can return a Promise.  A loop resume point sets
+// the extension host's state back too (loop-resume.js).
 //
 // Livesnap (js/livesnap): exportLivesnap() only at phase 'command'; after an undo or a redo
 // the parked game is first run on to its prompt.  openImportedSession() boots a game that
@@ -325,7 +326,7 @@ class Session {
       // nhjs_js_capture() from nhjs_tty_capture_boundary(), at each NOMUX capture marker
       // (win/tty/termcap.c): anim 1 for a delay_output() frame, 0 before a key is read
       capture: (anim, seq, animId, col, row) => this.captured(anim, col, row),
-      // nhjs_js_resume() from nhjs_loop_top(), the loop tops of getpos.c and wizcmds.c
+      // nhjs_js_resume() from nhjs_loop_top(), the loop tops (loop-resume.js)
       resume: (id, vars, key) => this.loops.reached(id, vars, key),
       // nhjs_js_boundary(where): 0 once before moveloop_start(), 1 at the top of every
       // moveloop_core() (nhjs_moveloop_boundary()), 2 where it is about to read a command

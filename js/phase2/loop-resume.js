@@ -1,16 +1,23 @@
 // phase2/loop-resume.js - resume points: a move that reads many keys in one loop (getpos()'s
-// cursor, #wizsmell picking monster after monster) does not run its earlier iterations again
-// for each key.
+// cursor, a line of text typed, a menu's picks) does not run its earlier iterations again for
+// each key.
 //
 // Each key runs the move again from the live snapshot (phase2/session.js).  A loop with a
-// resume point (port patches: getpos() in getpos.c is id 1, wiz_telekinesis() and
-// wiz_smell() in wizcmds.c ids 2 and 3) calls nhjs_loop_top(id, v) at the top of every
-// iteration; its host callback is the session's `resume` hook, reached() here.  v is an int
-// array on the C stack, zero when the loop starts: v[0] counts the iterations (the host
-// does) and v[1..] receive, just before the call, the function's locals that one iteration
-// hands the next; when the call returns 1 they are read back.  Everything else the loop and
-// the functions below it on the call stack keep across a loop top is in the heap or does not
-// change while the loop runs (those functions are suspended in the call).
+// resume point calls nhjs_loop_top(id, v) at the top of every iteration (port patches):
+//   1 getpos()                  getpos.c    the cursor
+//   2 wiz_telekinesis()         wizcmds.c   monster after monster
+//   3 wiz_smell()               wizcmds.c   monster after monster
+//   4 hooked_tty_getlin()       getline.c   getlin() and the # prompt, key after key
+//   5 process_menu_window()     wintty.c    a menu, key after key
+//   6 xwaitforspace()           getline.c   a --More-- turning down keys
+// Its host callback is the session's `resume` hook, reached() here.  v is an int array on the
+// C stack, zero when the loop starts: v[0] counts the iterations (the host does) and v[1..]
+// receive, just before the call, the function's locals that one iteration hands the next;
+// when the call returns 1 they are read back (a long goes through a long array of its own,
+// a pointer as an offset or as what it is made from).  Everything else the loop and the
+// functions below it on the call stack keep across a loop top is in the heap (the C stack's
+// arrays included) or does not change while the loop runs (those functions, C or JS, are
+// suspended in the call).
 //
 //   1. record: each run notes the loop tops it passes, in order: the loop, its C stack
 //      pointer, the iteration, the key read position, and (but for a first iteration) the
@@ -21,14 +28,17 @@
 //      the loop goes on from there; the iterations skipped read only keys whose
 //      observations were reported before.
 // What is not in the heap goes along: the runtime's literals and statics made in between
-// are made again (rt_state_redo), the extension host's state is set back, the session's
-// cursor and command state too.  The file system and the signal table must not have changed
-// in between (state(): the file system's count of changes is compared), and there is no
-// resume in a session configured with extension modules.
+// are made again (rt_state_redo), the extension host's state is set back (all its
+// save() holds, as at a command boundary: api.state, a pending transfer, reflection
+// overlays, map descriptions; and the World fields of one command), the session's cursor and
+// command state too.  Module code keeps no state of its own; a listener that asks (api.yn, a
+// menu) waits in the call as a C caller does.  The file system and the signal table must not
+// have changed in between (state(): the file system's count of changes and the signals'
+// settings are compared).
 //
 // The tops of a loop entered anew (iteration 0) or left belong to another instance of it;
 // a jump only goes along one instance.  The tops are dropped at every new command boundary
-// and with any undo or redo.
+// and with any undo or redo; a redo's run, which ends at a boundary, records none.
 
 import { rt_state_redo, rt_state_since } from "../rt/heap.js";
 import { PAGE, pageComparer } from "../host/snapshot.js";
@@ -59,8 +69,8 @@ export class LoopResume {
     const s = this.s;
     const { clib } = s.machine;
     const iter = clib.HEAP32[vars >> 2]++;
-    // none in an import's boot game, nor in a session configured with extension modules
-    if (!loopResume.on || s.importer || s.extensionHost.listings.length) return 0;
+    // none in an import's boot game, nor in a redo's run (it ends at a boundary, which drops them)
+    if (!loopResume.on || s.importer || s.redoing) return 0;
     const top = { id, iter, sp: clib.stackSave(), key, state: this.state() };
     const tops = this.tops;
     if (this.at < tops.length) {
@@ -151,8 +161,11 @@ export class LoopResume {
 
 function sameState(a, b) {
   if (a.changes !== b.changes || a.cwd !== b.cwd || a.umask !== b.umask || a.signals.length !== b.signals.length) return false;
-  return a.signals.every(([k, v], i) => b.signals[i][0] === k && b.signals[i][1] === v);
+  return a.signals.every(([k, v], i) => b.signals[i][0] === k && sameValue(b.signals[i][1], v));
 }
+
+// a signal's handler, or its sigaction bytes (host/libc.js: a copy made by each run that sets it)
+const sameValue = (v, w) => v === w || (v instanceof Uint8Array && w instanceof Uint8Array && v.length === w.length && v.every((x, i) => x === w[i]));
 
 // The heap pages (page number -> copy) that differ from the live snapshot `live`: of the
 // runtime's arena in use (up to `arena`), the C library's data, the C stack in use and malloc's heap.

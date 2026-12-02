@@ -1,4 +1,5 @@
-// win/tty/wintty.c: reading keys and clearing the terminal image.
+// win/tty/wintty.c: reading keys and clearing the terminal image; a menu's loop resumes at its
+// latest iteration (js/phase2/loop-resume.js).
 
 export default {
   file: "win/tty/wintty.c",
@@ -58,6 +59,43 @@ export default {
             if (cw->type == NHW_TEXT && !cw->offx)
                 nomux_clear_screen();
             n = 0;`,
+        },
+      ],
+    },
+    {
+      why: "Each iteration of process_menu_window()'s loop starts at a point from which play can be resumed.",
+      edits: [
+        {
+          find: "    char *cp, *rp, resp[QBUFSZ], gacc[QBUFSZ], *msave, *morestr, really_morc;\n",
+          replace: String.raw`    char *cp, *rp, resp[QBUFSZ], gacc[QBUFSZ], *msave, *morestr, really_morc;
+    /* resume point: iterations, whether the page is shown, curr_page,
+       page_lines, resp_len, previous_page_lines, counting, reset_count;
+       and count */
+    int nhjs_loop[8] = DUMMY;
+    long nhjs_count[1] = DUMMY;
+`,
+        },
+        {
+          find: "    while (!finished) {\n        HUPSKIP();\n",
+          replace: String.raw`    while (!finished) {
+        extern int nhjs_loop_top(int, int *);
+
+        nhjs_loop[1] = page_start ? 1 : 0, nhjs_loop[2] = curr_page;
+        nhjs_loop[3] = page_lines, nhjs_loop[4] = resp_len;
+        nhjs_loop[5] = previous_page_lines, nhjs_loop[6] = counting;
+        nhjs_loop[7] = reset_count, nhjs_count[0] = count;
+        /* loop resume point 5 (js/phase2/loop-resume.js); a page shown is
+           cw->plist[curr_page] up to cw->plist[curr_page + 1] */
+        if (nhjs_loop_top(5, nhjs_loop)) {
+            curr_page = nhjs_loop[2], page_lines = nhjs_loop[3];
+            resp_len = nhjs_loop[4], previous_page_lines = nhjs_loop[5];
+            counting = nhjs_loop[6], reset_count = nhjs_loop[7];
+            count = nhjs_count[0];
+            page_start = nhjs_loop[1] ? cw->plist[curr_page] : 0;
+            page_end = nhjs_loop[1] ? cw->plist[curr_page + 1] : 0;
+        }
+        HUPSKIP();
+`,
         },
       ],
     },
