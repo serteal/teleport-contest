@@ -194,6 +194,13 @@ class Session {
   live = new MachineSnapshot(spare.pop()); // the last boundary passed (overview, step 1)
   liveLimits = null; // { arena, sp, top } at that boundary (heapRanges())
   liveWhere = null; // where live was taken: atBoundary()'s `where`, null by start()
+  // a top of moveloop_core() is passed without a snapshot unless an action of several turns
+  // goes on; when the game then waits for a key before its command point (a --More-- of the
+  // monsters' moves, a wish, the questions of a death), the next run takes one at that top,
+  // so that the keys after it do not play the command before it again: topsPassed counts the
+  // tops a run passes, lastWhere is the last boundary it passed, wantTop the top (by count)
+  // the next run takes, takeTopAt the one this run takes (0: none)
+  topsPassed = 0; lastWhere = null; wantTop = 0; takeTopAt = 0;
   loops = new LoopResume(this); // the loop tops of the move being played
   waitingAt = 0; // the key the game waits for
   rngFrom = 0; // RNG log bytes reported so far
@@ -412,6 +419,10 @@ class Session {
     const limits = this.liveLimits;
     this.live.restore(this.machine, limits ? heapRanges(clib.layout, limits, { ...limits, arena: rt_state_save().next }) : undefined);
     this.loops.rerun();
+    this.topsPassed = 0;
+    this.lastWhere = null;
+    this.takeTopAt = this.wantTop;
+    this.wantTop = 0;
     this.resuming = this.liveWhere === 0 || this.liveWhere === 1;
     this.newFrom = newFrom;
     this.replaying = newFrom !== null;
@@ -456,6 +467,8 @@ class Session {
     const keys = this.history.keys;
     if (i < keys.length) return keys[i];
     this.waitingAt = i;
+    // waiting between a top and the command point: the next run keeps that top (topsPassed)
+    this.wantTop = this.lastWhere === 1 ? this.topsPassed : 0;
     return -1;
   }
 
@@ -479,13 +492,16 @@ class Session {
   // work again, which the top's iteration does before it.
   atBoundary(where, imported) {
     if (where === 2) this.awaitingCommand = true;
+    this.lastWhere = where;
+    if (where === 1) this.topsPassed++;
     // a run from a snapshot at a top first comes back to the top it was taken at
     if (this.resuming) {
       this.resuming = false;
       return;
     }
     const { gm, go } = this.engine;
-    if (where === 1 && !imported && !gm.multi && !go.occupation) return;
+    if (where === 1 && !imported && !gm.multi && !go.occupation && this.topsPassed !== this.takeTopAt) return;
+    this.takeTopAt = 0;
     const { clib } = this.machine;
     this.journals.push(this.vfs.journal); // the file changes since the last take (its mark())
     const limits = { arena: rt_state_save().next, sp: clib.stackSave(), top: clib.sbrk(0) >>> 0 };
@@ -620,6 +636,7 @@ class Session {
     this.loops.clear();
     this.liveWhere = 2;
     this.liveLimits = target.limits;
+    this.wantTop = 0;
     this.waitingAt = target.keyIndex;
     this.rngFrom = target.rngEnd;
     this.parked = true;

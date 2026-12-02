@@ -83,7 +83,7 @@ export class LoopResume {
         return 1;
       }
       if (loopResume.strict) throw new Error(`loop-resume: top ${this.at} differs`);
-      for (const h of this.held) if (h.index >= this.at) this.held.delete(h);
+      for (const h of this.held) if (h.index >= this.at) this.release(h);
       tops.length = this.at;
     }
     this.add(top);
@@ -129,7 +129,7 @@ export class LoopResume {
     // (sp 1000: an outer loop); once getpos() has returned, the menu's A2 drops A1 (superseded)
     // and G2 (sp 900: left).
     for (const h of this.held) {
-      if (h.instance === top.instance ? sameState(h.state, top.state) : h.sp <= top.sp) this.held.delete(h);
+      if (h.instance === top.instance ? sameState(h.state, top.state) : h.sp <= top.sp) this.release(h);
     }
     if (!top.iter) return;
     const s = this.s;
@@ -140,6 +140,13 @@ export class LoopResume {
     top.world = { door: ext.world.door, handled: ext.world.handled, building: ext.world.building };
     top.fields = { cursor: s.cursor, request: s.request, awaitingCommand: s.awaitingCommand, commandAt: s.commandAt };
     this.held.add(top);
+  }
+
+  // a top that is no jump target any more lets go of its copy of the game (its pages: a
+  // --More-- or menu turning down thousands of keys keeps one top per key)
+  release(h) {
+    this.held.delete(h);
+    h.pages = h.rt = h.ext = h.world = h.fields = null;
   }
 
   // The game as it was at top `to`: the live snapshot's heap with to's pages.
